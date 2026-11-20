@@ -656,10 +656,11 @@ export const listPublicEvents = async (req, res) => {
     if (req.query.includeCategories === "true") {
       const categoryRows = await Event.aggregate([
         { $match: publicEventFilter },
+        { $group: { _id: { category: "$category", club: "$club" } } },
         {
           $lookup: {
             from: "clubs",
-            localField: "club",
+            localField: "_id.club",
             foreignField: "_id",
             as: "clubData",
           },
@@ -668,7 +669,7 @@ export const listPublicEvents = async (req, res) => {
           $project: {
             category: {
               $ifNull: [
-                "$category",
+                "$_id.category",
                 {
                   $ifNull: [
                     { $arrayElemAt: ["$clubData.name", 0] },

@@ -1,4 +1,4 @@
-import api from "./axios";
+import api from "./axios.js";
 
 export const login = async ({ membershipId, password }) => {
   const { data } = await api.post("/admin/auth/login", {

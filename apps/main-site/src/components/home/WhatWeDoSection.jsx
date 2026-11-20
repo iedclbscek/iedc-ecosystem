@@ -75,10 +75,15 @@ const WhatWeDoSection = () => {
             {/* Hard-lined image container */}
             <div className="relative mt-8 grayscale hover:grayscale-0 transition-all duration-500">
               <img 
-                src="/img/IMG_3351.JPG" 
+                src="/img/iedc-activities-640.webp"
+                srcSet="/img/iedc-activities-640.webp 640w, /img/iedc-activities-1280.webp 1280w"
+                sizes="auto, (min-width: 48rem) 50vw, 100vw"
+                width="640"
+                height="480"
+                loading="lazy"
                 alt="IEDC Activities" 
                 className="w-full h-64 object-cover border-2 border-text-dark"
-                onError={(e) => { e.target.style.display = 'none'; }}
+                onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
               />
               <div className="absolute -top-3 -right-3 w-12 h-12 bg-accent -z-10"></div>
             </div>

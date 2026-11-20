@@ -26,7 +26,7 @@ const normalizeBaseUrl = (value) => {
 
 const api = axios.create({
   baseURL: normalizeBaseUrl(
-    import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+    import.meta.env?.VITE_API_URL || "http://localhost:5000/api"
   ),
   withCredentials: true, // Required to send JWT cookies across subdomains
 });

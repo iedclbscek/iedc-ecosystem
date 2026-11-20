@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { motion as Motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion as Motion, useReducedMotion } from 'framer-motion';
 import { FaArrowRight, FaArrowLeft, FaCheckCircle, FaSpinner, FaPaperPlane, FaLock } from 'react-icons/fa';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
@@ -494,15 +494,13 @@ const FirstYearRepresentativesPage = () => {
               {currentStep < 5 && renderStepIndicator()}
 
               <div className="bg-white p-6 md:p-10 border border-gray-200 shadow-sm min-h-[400px] overflow-hidden">
-                <AnimatePresence mode="wait">
                   
                   {/* STEP 1: VERIFY */}
                   {currentStep === 1 && (
                     <Motion.div
                       key="step1" 
-                      initial={{ opacity: 0, x: shouldReduceMotion ? 0 : 30 }} 
+                      initial={shouldReduceMotion ? false : { opacity: 0, x: 30 }}
                       animate={{ opacity: 1, x: 0 }} 
-                      exit={{ opacity: 0, x: shouldReduceMotion ? 0 : -30 }}
                       transition={{ duration: 0.3 }}
                     >
                       <h3 className="text-xl font-black uppercase tracking-tighter text-text-dark border-b border-gray-100 pb-4 mb-6">
@@ -581,9 +579,8 @@ const FirstYearRepresentativesPage = () => {
               {currentStep === 2 && (
                 <Motion.div
                   key="step2" 
-                  initial={{ opacity: 0, x: shouldReduceMotion ? 0 : 30 }} 
+                  initial={shouldReduceMotion ? false : { opacity: 0, x: 30 }}
                   animate={{ opacity: 1, x: 0 }} 
-                  exit={{ opacity: 0, x: shouldReduceMotion ? 0 : -30 }}
                   transition={{ duration: 0.3 }}
                 >
                   <h3 className="text-xl font-black uppercase tracking-tighter text-text-dark border-b border-gray-100 pb-4 mb-6">
@@ -617,9 +614,8 @@ const FirstYearRepresentativesPage = () => {
               {currentStep === 3 && (
                 <Motion.div
                   key="step3" 
-                  initial={{ opacity: 0, x: shouldReduceMotion ? 0 : 30 }} 
+                  initial={shouldReduceMotion ? false : { opacity: 0, x: 30 }}
                   animate={{ opacity: 1, x: 0 }} 
-                  exit={{ opacity: 0, x: shouldReduceMotion ? 0 : -30 }}
                   transition={{ duration: 0.3 }}
                 >
                   <h3 className="text-xl font-black uppercase tracking-tighter text-text-dark border-b border-gray-100 pb-4 mb-6">
@@ -671,9 +667,8 @@ const FirstYearRepresentativesPage = () => {
               {currentStep === 4 && (
                 <Motion.div
                   key="step4" 
-                  initial={{ opacity: 0, x: shouldReduceMotion ? 0 : 30 }} 
+                  initial={shouldReduceMotion ? false : { opacity: 0, x: 30 }}
                   animate={{ opacity: 1, x: 0 }} 
-                  exit={{ opacity: 0, x: shouldReduceMotion ? 0 : -30 }}
                   transition={{ duration: 0.3 }}
                 >
                   <h3 className="text-xl font-black uppercase tracking-tighter text-text-dark border-b border-gray-100 pb-4 mb-6">
@@ -719,17 +714,7 @@ const FirstYearRepresentativesPage = () => {
                       onClick={handleSubmit} 
                       className="relative flex-1 py-4 bg-accent text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-text-dark transition-colors flex justify-center items-center gap-2 disabled:opacity-50 overflow-hidden"
                     >
-                      <AnimatePresence mode="wait">
-                        {isSubmitting ? (
-                          <Motion.div key="submitting" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -20, opacity: 0 }} className="flex items-center gap-2">
-                            <FaSpinner className="animate-spin" /> SUBMITTING...
-                          </Motion.div>
-                        ) : (
-                          <Motion.div key="submit" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -20, opacity: 0 }} className="flex items-center gap-2">
-                            SUBMIT APPLICATION <FaPaperPlane />
-                          </Motion.div>
-                        )}
-                      </AnimatePresence>
+                      {isSubmitting ? <><FaSpinner className="animate-spin" /> SUBMITTING...</> : <>SUBMIT APPLICATION <FaPaperPlane /></>}
                     </button>
                   </div>
                 </Motion.div>
@@ -739,7 +724,7 @@ const FirstYearRepresentativesPage = () => {
               {currentStep === 5 && (
                 <Motion.div
                   key="step5" 
-                  initial="hidden" 
+                  initial={shouldReduceMotion ? false : 'hidden'}
                   animate="visible" 
                   variants={staggerContainer} 
                   className="text-center py-10"
@@ -770,7 +755,6 @@ const FirstYearRepresentativesPage = () => {
                 </Motion.div>
               )}
 
-            </AnimatePresence>
           </div>
         </>
       )}

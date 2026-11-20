@@ -50,7 +50,8 @@ function ApplicationDetail({ applicationId, onBack }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
-  const detail = useQuery({ queryKey: ['secondYearRep', applicationId], queryFn: () => fetchSecondYearRep(applicationId) });
+  const detailKey = ['secondYearRep', applicationId];
+  const detail = useQuery({ queryKey: detailKey, queryFn: () => fetchSecondYearRep(applicationId) });
   const app = detail.data;
 
   function refreshLists() {
@@ -59,8 +60,9 @@ function ApplicationDetail({ applicationId, onBack }) {
   }
   const update = useMutation({
     mutationFn: (changes) => updateSecondYearRep(applicationId, changes),
-    onSuccess: ({ application }, changes) => {
-      client.setQueryData(['secondYearRep', applicationId], application);
+    onSuccess: async ({ application }, changes) => {
+      await client.cancelQueries({ queryKey: detailKey, exact: true });
+      client.setQueryData(detailKey, (cached) => cached ? application : undefined);
       if (changes.remarks !== undefined) setDraft(null);
       if (changes.status) refreshLists();
       setConfirmation(null);
@@ -78,6 +80,7 @@ function ApplicationDetail({ applicationId, onBack }) {
     onError: (error) => toast.error(error.response?.data?.message || 'Could not delete application'),
   });
   const busy = update.isPending || remove.isPending;
+  const pendingStatus = update.isPending ? update.variables?.status : undefined;
   const snapshot = app?.memberSnapshot || {};
   const decision = confirmation === 'delete' ? remove : update;
   const savedNotes = app?.review?.remarks || '';
@@ -104,7 +107,7 @@ function ApplicationDetail({ applicationId, onBack }) {
             </dl>
             <div className="grid gap-4 border-t border-slate-100 p-5">
               <label className="op-field">Application status
-                <select aria-label="Application status" value={app.status} disabled={busy} onChange={event => {
+                <select aria-label="Application status" value={pendingStatus ?? app.status} disabled={busy} onChange={event => {
                   const status = event.target.value;
                   if (['Selected', 'Rejected'].includes(status)) {
                     update.reset();
@@ -114,6 +117,7 @@ function ApplicationDetail({ applicationId, onBack }) {
                 }}>
                   {Object.keys(statusColors).map(status => <option key={status}>{status}</option>)}
                 </select>
+                <span className="sr-only" role="status">{pendingStatus && 'Saving status…'}</span>
               </label>
               <button className="op-secondary justify-self-start" disabled={busy} onClick={() => setConfirmation('delete')}><Trash2 size={14} /> Delete application</button>
             </div>

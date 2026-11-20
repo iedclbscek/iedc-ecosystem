@@ -1,5 +1,5 @@
 // src/api/adminService.js
-import api from "./axios";
+import api from "./axios.js";
 
 // Fetch with Pagination and Search
 export const fetchRegistrations = async (page = 1, search = "") => {
@@ -64,8 +64,9 @@ export const updateStudent = async (id, updateData) => {
 };
 
 // Team management
-export const fetchUsers = async ({ page, limit, search = "", roleCategory } = {}) => {
+export const fetchUsers = async ({ page, limit, search = "", roleCategory, signal } = {}) => {
   const { data } = await api.get("/admin/users", {
+    signal,
     params: {
       ...(page ? { page } : {}),
       ...(limit ? { limit } : {}),
@@ -75,6 +76,11 @@ export const fetchUsers = async ({ page, limit, search = "", roleCategory } = {}
   });
   return data; // { users }
 };
+
+export const userDirectoryQuery = (accountId) => ({
+  queryKey: ["users", "directory", accountId],
+  queryFn: ({ signal }) => fetchUsers({ signal }),
+});
 
 export const searchStudents = async (query, memberType = "student", { clubId } = {}) => {
   const { data } = await api.get("/admin/users/search", {

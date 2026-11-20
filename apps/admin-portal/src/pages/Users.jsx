@@ -24,6 +24,7 @@ import {
   updateClubPortalMember,
   updateClub,
   updateUser,
+  userDirectoryQuery,
 } from '../api/adminService';
 import { me } from '../api/authService';
 import { useViewMode } from '../context/ViewModeContext';
@@ -295,6 +296,7 @@ function ClubPortalMemberManager({ meData, forcedClubId }) {
     onSuccess: (data) => {
       toast.success('Portal access saved');
       if (data?.passwordSetupEmailSent) toast.success('Password setup email sent');
+      queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['clubs'] });
       queryClient.invalidateQueries({ queryKey: ['me'] });
       setIsAddOpen(false);
@@ -762,16 +764,16 @@ export default function Users() {
   });
 
   const { data: allUsersData, isLoading: directoryLoading, isError: directoryError, refetch: retryDirectory } = useQuery({
-    queryKey: ['users', 'directory'],
-    queryFn: () => fetchUsers(),
+    ...userDirectoryQuery(meData?.id),
     enabled: mode !== 'club' && canManageUsers && (activeCategory === 'clubLeads' || showWebsiteExecomOrder),
     retry: false,
   });
 
+  const directoryUsers = canManageUsers && !directoryError ? allUsersData?.users : undefined;
   const users = useMemo(() => {
-    const source = activeCategory === 'clubLeads' ? allUsersData : usersData;
-    return Array.isArray(source?.users) ? source.users : [];
-  }, [activeCategory, allUsersData, usersData]);
+    const source = activeCategory === 'clubLeads' ? directoryUsers : usersData?.users;
+    return Array.isArray(source) ? source : [];
+  }, [activeCategory, directoryUsers, usersData]);
 
 
   const { data: clubsData, isLoading: clubsLoading, isError: clubsError, refetch: retryClubs } = useQuery({
@@ -1370,7 +1372,7 @@ export default function Users() {
                   Back to Execom list
                 </button>
               </div>
-              <ExecomEntriesManager users={allUsersData?.users} canManageUsers={canManageUsers} />
+              <ExecomEntriesManager users={directoryUsers} canManageUsers={canManageUsers} />
             </div>
           ) : (
             <div className="op-card overflow-hidden min-w-0">

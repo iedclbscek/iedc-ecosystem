@@ -22,6 +22,16 @@ See the root [development guide](../README.md#local-development) for coordinated
 
 The server defaults to `http://localhost:5000` (unless `PORT` is set).
 
+### Performance indexes
+
+Run the index migration from the repository root with `MONGO_URI` set to the intended database.
+
+```sh
+node server/scripts/ensurePerformanceIndexes.mjs
+```
+
+The script can be rerun safely and adds missing non-unique compound indexes without dropping any. The club events index supports pagination by `startAt`, `createdAt`, and `_id`.
+
 ## Environment variables
 
 Create `server/.env`.

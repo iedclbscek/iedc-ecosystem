@@ -1,7 +1,8 @@
-import { createElement, useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Building2, CalendarDays, Clock3, Eye, Link2, MapPin, Monitor, Users, X } from 'lucide-react';
 import { normalizePublicEvent, publicEventRegistration } from '../../utils/publicEvent';
+import { useCloudinaryImage } from '../../utils/cloudinaryImage';
 import '../../../../../shared/event-preview.css';
 import './event-detail-modal.css';
 
@@ -17,8 +18,8 @@ function EventLink({ label, href }) {
 
 function EventDialog({ event: source, onClose }) {
   const ref = useRef(null);
-  const [failedImage, setFailedImage] = useState(false);
   const event = normalizePublicEvent(source);
+  const poster = useCloudinaryImage(event.image, 1280);
   const { registrationHref, externalHref, isOpen: canRegister, isPast } = publicEventRegistration(event);
   const status = event.status === 'cancelled' ? 'Cancelled' : isPast ? 'Past event' : 'Upcoming';
   const details = [
@@ -57,8 +58,8 @@ function EventDialog({ event: source, onClose }) {
       <button type="button" className="public-event-close" aria-label="Close event details" onClick={onClose}><X size={16} /></button>
     </header>
     <div className="ev-preview-content public-event-scroll">
-      {event.image && !failedImage && <div className="ev-preview-banner public-event-poster">
-        <img src={event.image} alt={event.title + ' poster'} referrerPolicy="no-referrer" onError={() => setFailedImage(true)} />
+      {poster.src && <div className="ev-preview-banner public-event-poster">
+        <img {...poster} alt={event.title + ' poster'} referrerPolicy="no-referrer" />
       </div>}
       <div className="ev-preview-title-block">
         <div className="ev-preview-badges"><span className="ev-preview-status" data-status={event.status === 'cancelled' ? 'cancelled' : isPast ? 'completed' : event.status}>{status}</span><span>{event.category}</span></div>

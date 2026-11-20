@@ -832,7 +832,7 @@ export const uploadCloudinaryImage = async (req, res) => {
       ? source
       : `data:image/jpeg;base64,${source}`;
 
-    const result = await cloudinary.uploader.upload(dataUri, cloudinaryUploadOptions(purpose));
+    const result = await cloudinary.uploader.upload(dataUri, cloudinaryUploadOptions(purpose, dataUri));
 
     return res.json({
       url: result.secure_url,
@@ -854,13 +854,7 @@ const uploadImageFromBase64 = async (source) => {
     ? source
     : `data:image/jpeg;base64,${source}`;
 
-  const result = await cloudinary.uploader.upload(dataUri, {
-    folder: "execom",
-    transformation: [
-      { width: 800, height: 800, crop: "fill", gravity: "face" },
-      { fetch_format: "auto", quality: "auto" },
-    ],
-  });
+  const result = await cloudinary.uploader.upload(dataUri, cloudinaryUploadOptions("profile", dataUri));
 
   return {
     url: result.secure_url,

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import publicApi from '../services/publicApi.js';
 import { normalizePublicEvent, parseEventDate, publicEventRegistration } from '../utils/publicEvent';
+import { useCloudinaryImage } from '../utils/cloudinaryImage';
 import { EventDetailSkeleton, PublicErrorState } from '../components/ui/PublicPageState';
 
 const EventPage = () => {
@@ -28,7 +29,7 @@ const EventPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [event, setEvent] = useState(null);
-  const [failedPoster, setFailedPoster] = useState(null);
+  const poster = useCloudinaryImage(event?.image, 1280);
   const [loading, setLoading] = useState(true);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(null);
   const [copyStatus, setCopyStatus] = useState('');
@@ -178,17 +179,17 @@ const EventPage = () => {
     <div className="min-h-screen bg-gray-50">
       {/* Hero Section */}
       <div className="relative h-96 bg-gradient-to-br from-blue-600 to-purple-700 overflow-hidden flex justify-center items-center">
-        {event.image && failedPoster !== event.image && (
+        {poster.src && (
           <img
-            src={event.image} onError={() => setFailedPoster(event.image)}
+            src={poster.src}
             alt={event.title}
             className="absolute inset-0 w-full h-full object-contain opacity-40 mix-blend-luminosity blur-sm"
           />
         )}
         
-        {event.image && failedPoster !== event.image && (
+        {poster.src && (
           <img
-            src={event.image} onError={() => setFailedPoster(event.image)}
+            {...poster}
             alt={event.title}
             className="relative z-0 max-h-full object-contain drop-shadow-2xl"
           />
@@ -334,6 +335,8 @@ const EventPage = () => {
                       key={index}
                       src={`${import.meta.env.VITE_API_URL}${photo}`}
                       alt={`Event photo ${index + 1}`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-40 object-cover rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
                       onClick={() => setSelectedPhotoIndex(index)}
                     />

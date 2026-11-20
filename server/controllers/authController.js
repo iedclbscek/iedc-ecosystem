@@ -8,6 +8,7 @@ import OTP from "../models/OTP.js";
 import Registration from "../models/Registration.js";
 import StaffGuestRegistration from "../models/StaffGuestRegistration.js";
 import { sendMail } from "../utils/mailer.js";
+import { normalizeOtpRecipient } from "../utils/otpRecipient.js";
 import EmailTemplate from "../models/EmailTemplate.js";
 import { renderTemplate } from "../utils/templateRenderer.js";
 import ClubMembership from "../models/ClubMembership.js";
@@ -217,52 +218,31 @@ export const setPassword = async (req, res) => {
   }
 };
 
-const normalizeEmail = (value) =>
-  String(value ?? "")
-    .trim()
-    .toLowerCase();
-
-const isValidEmail = (email) => {
-  // Minimal sanity check; do not try to fully validate RFC 5322.
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email));
-};
-
 const escapeRegex = (value) =>
   String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const resolveEmailFromEmailOrMembershipId = async ({ email, membershipId }) => {
-  const normalizedEmail = normalizeEmail(email);
-  if (normalizedEmail && isValidEmail(normalizedEmail)) {
-    return normalizedEmail;
-  }
+const resolveMemberEmail = async (membershipId) => {
+  if (!membershipId) return "";
 
-  const rawMembershipId = String(membershipId ?? "").trim();
-  if (!rawMembershipId) return "";
-
-  const idRegex = new RegExp(`^${escapeRegex(rawMembershipId)}$`, "i");
+  const idRegex = new RegExp(`^${escapeRegex(membershipId)}$`, "i");
 
   // Prefer registration records for makerspace flows.
   const student = await Registration.findOne({ membershipId: idRegex })
     .select("email")
     .lean();
-  const studentEmail = normalizeEmail(student?.email);
-  if (studentEmail && isValidEmail(studentEmail)) return studentEmail;
+  if (student) return normalizeOtpRecipient(student.email);
 
   const staffGuest = await StaffGuestRegistration.findOne({
     membershipId: idRegex,
   })
     .select("email")
     .lean();
-  const staffGuestEmail = normalizeEmail(staffGuest?.email);
-  if (staffGuestEmail && isValidEmail(staffGuestEmail)) return staffGuestEmail;
+  if (staffGuest) return normalizeOtpRecipient(staffGuest.email);
 
   const user = await User.findOne({ membershipId: idRegex })
     .select("email")
     .lean();
-  const userEmail = normalizeEmail(user?.email);
-  if (userEmail && isValidEmail(userEmail)) return userEmail;
-
-  return "";
+  return normalizeOtpRecipient(user?.email);
 };
 
 const generateNumericOtp = () => {
@@ -301,17 +281,15 @@ export const sendOTP = async (req, res) => {
       .trim()
       .toLowerCase();
 
-    const email = await resolveEmailFromEmailOrMembershipId({
-      email: req.body?.email,
-      membershipId: req.body?.membershipId ?? req.body?.id,
-    });
+    const rawEmail = req.body?.email;
+    const hasEmail = rawEmail != null && rawEmail !== "";
+    const membershipId = String(req.body?.membershipId ?? req.body?.id ?? "").trim();
+    const email = hasEmail ? normalizeOtpRecipient(rawEmail) : await resolveMemberEmail(membershipId);
 
     if (!email) {
-      const hasMembership = Boolean(
-        String(req.body?.membershipId ?? req.body?.id ?? "").trim(),
-      );
-      return res.status(hasMembership ? 404 : 400).json({
-        message: hasMembership
+      const memberNotFound = !hasEmail && Boolean(membershipId);
+      return res.status(memberNotFound ? 404 : 400).json({
+        message: memberNotFound
           ? "Member not found for provided membershipId"
           : "Provide a valid email or membershipId",
       });
@@ -319,11 +297,7 @@ export const sendOTP = async (req, res) => {
 
     // For the membership registration flow, block OTP spam if the email already exists.
     // Important: do NOT block makerspace/member flows that identify via membershipId.
-    const hasMembershipId = Boolean(
-      String(req.body?.membershipId ?? req.body?.id ?? "").trim(),
-    );
-
-    if (!hasMembershipId && purpose === "registration") {
+    if (!membershipId && purpose === "registration") {
       const [existingStudent, existingStaffGuest] = await Promise.all([
         Registration.findOne({ email }).select("_id").lean(),
         StaffGuestRegistration.findOne({ email }).select("_id").lean(),
@@ -390,7 +364,8 @@ export const verifyOTP = async (req, res) => {
     ).trim();
     const hasMembershipId = Boolean(rawMembershipId);
 
-    const rawEmail = normalizeEmail(req.body?.email);
+    const rawEmail = req.body?.email;
+    const hasEmail = rawEmail != null && rawEmail !== "";
 
     if (!otp) {
       return res
@@ -399,17 +374,15 @@ export const verifyOTP = async (req, res) => {
     }
 
     let email = "";
-    if (rawEmail) {
-      if (!isValidEmail(rawEmail)) {
+    if (hasEmail) {
+      email = normalizeOtpRecipient(rawEmail);
+      if (!email) {
         return res
           .status(400)
           .json({ success: false, message: "Valid email is required" });
       }
-      email = rawEmail;
     } else if (hasMembershipId) {
-      email = await resolveEmailFromEmailOrMembershipId({
-        membershipId: rawMembershipId,
-      });
+      email = await resolveMemberEmail(rawMembershipId);
       if (!email) {
         return res.status(404).json({
           success: false,

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import CommunityIcon from '../community/CommunityIcon.jsx';
 import useNexusCatalogue from '../../utils/useNexusCatalogue.js';
+import { useCloudinaryImage } from '../../utils/cloudinaryImage';
 import { FaArrowRight } from 'react-icons/fa';
 
 const CommunitiesSection = () => {
@@ -78,6 +79,8 @@ const CommunitiesSection = () => {
 
 // The "Schematic" Card Component
 const CommunityCard = ({ community, index }) => {
+  const cover = useCloudinaryImage(community.cover, 192);
+
   return (
     <div className="group relative w-[300px] h-[360px] flex-shrink-0 bg-white border-2 border-gray-200 hover:border-text-dark transition-all duration-300 flex flex-col justify-between p-6 hover:-translate-y-2 hover:shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
       
@@ -85,7 +88,7 @@ const CommunityCard = ({ community, index }) => {
       <div className="flex justify-between items-start mb-6">
         <div className="w-12 h-12 bg-gray-50 border border-gray-200 flex items-center justify-center text-2xl group-hover:bg-accent group-hover:text-white group-hover:border-accent transition-colors duration-300">
           {/* If community.icon is a string/emoji, render it, else render a fallback */}
-          {community.cover ? <img src={community.cover} alt="" className="w-full h-full object-cover"/> : <CommunityIcon name={community.iconName}/>}
+          {cover.src ? <img {...cover} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover"/> : <CommunityIcon name={community.iconName}/>}
         </div>
         <span className="font-mono text-[10px] text-gray-400 border border-gray-200 px-2 py-1">
           NEX-{String(index % 6 + 1).padStart(2, '0')}

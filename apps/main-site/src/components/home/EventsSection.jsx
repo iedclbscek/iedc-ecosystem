@@ -6,6 +6,7 @@ import { FaRocket, FaArrowRight, FaChevronRight, FaChevronLeft } from 'react-ico
 import publicApi from '../../services/publicApi.js';
 import EventDetailModal from '../ui/EventDetailModal';
 import { normalizePublicEvent, publicEventRegistration } from '../../utils/publicEvent';
+import { useCloudinaryImage } from '../../utils/cloudinaryImage';
 
 const EventsSection = () => {
   const [selectedEvent, setSelectedEvent] = useState(null);
@@ -145,7 +146,7 @@ const EventsSection = () => {
 };
 
 const EventCard = ({ event, index, onClick }) => {
-  const [failedPoster, setFailedPoster] = useState(null);
+  const poster = useCloudinaryImage(event.image, 640);
   const day = event.date?.getDate() ?? 'TBA';
   const month = event.date?.toLocaleString('default', { month: 'short' }).toUpperCase();
   const { isOpen } = publicEventRegistration(event);
@@ -182,9 +183,10 @@ const EventCard = ({ event, index, onClick }) => {
 
       {/* Image Block */}
       <div className="relative h-[200px] overflow-hidden grayscale group-hover:grayscale-0 transition-all duration-500">
-        {event.image && failedPoster !== event.image ? (
+        {poster.src ? (
           <img 
-            src={event.image} onError={() => setFailedPoster(event.image)}
+            {...poster}
+            loading="lazy"
             alt={event.title} 
             className="w-full h-full object-cover"
           />

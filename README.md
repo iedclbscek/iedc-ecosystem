@@ -85,7 +85,9 @@ pnpm test
 pnpm build
 ```
 
-Database-dependent tests require `TEST_MONGO_URI`. Use a separate local test database, never a production connection string:
+The GitHub Actions **Checks** workflow runs lint, offline tests and both production builds on pull requests. On pushes to `main` and manual runs it also runs the integration suite and production-mode API smoke against a disposable MongoDB service.
+
+To run the database checks locally, set `TEST_MONGO_URI` to a separate local test database:
 
 ```sh
 TEST_MONGO_URI=mongodb://127.0.0.1:27017/iedc_test pnpm test
@@ -96,7 +98,7 @@ Without `TEST_MONGO_URI`, database-dependent tests are skipped. The release smok
 
 ## Deployment
 
-The applications deploy as separate Vercel projects using their package directories as project roots. Build settings are stored in each package's `vercel.json`.
+The applications deploy as separate Vercel projects using their package directories as project roots. Build settings are stored in each package's `vercel.json`. Vercel projects can require **Lint, test, and build** and **MongoDB and production API smoke** before production promotion through [Deployment Checks](https://vercel.com/docs/deployment-checks).
 
 Configure environment variables per project. Frontend `VITE_*` values are included in the browser bundle and must not contain secrets. Database, authentication, email and Cloudinary credentials belong only in the server environment. Keep local environment files and database backups out of Git.
 

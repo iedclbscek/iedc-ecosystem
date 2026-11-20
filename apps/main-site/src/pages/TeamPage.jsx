@@ -1,5 +1,5 @@
 import { isCancel } from 'axios';
-import { teamSection } from '../../../../shared/teamSections';
+import { teamSection, teamSections } from '../../../../shared/teamSections';
 import { createElement, useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { motion as Motion, useMotionValue, useTransform } from "framer-motion";
@@ -10,6 +10,7 @@ import {
 import publicApi from "../services/publicApi.js";
 import ExecomProfilePage from "./ExecomProfilePage";
 import { PublicErrorState, TeamSkeleton } from "../components/ui/PublicPageState";
+import { useCloudinaryImage } from "../utils/cloudinaryImage";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TEAM PAGE
@@ -133,9 +134,7 @@ const TeamPage = () => {
 
   const displayData = processMembers(rawData, searchQuery);
 
-  const hasData =
-    displayData.nodalOfficers.length > 0 || displayData.facultyMembers.length > 0 ||
-    displayData.coreTeam.length > 0 || displayData.teamMembers.length > 0;
+  const firstSection = teamSections.find(([section]) => displayData[section].length > 0)?.[0];
 
   return (
     <div className="min-h-screen bg-[#F5F5F0]">
@@ -223,7 +222,7 @@ const TeamPage = () => {
           <TeamSkeleton />
         ) : loadError ? (
           <PublicErrorState title="Team unavailable" message={loadError} onRetry={() => availableYears.length ? setRosterRetry(value => value + 1) : setRetryNonce(value => value + 1)} />
-        ) : hasData ? (
+        ) : firstSection ? (
           <>
             {/* LEVEL 1 — Nodal Officers: editorial large portraits */}
             {displayData.nodalOfficers.length > 0 && (
@@ -231,6 +230,7 @@ const TeamPage = () => {
                 title="Nodal Officers"
                 accent="#FF6B6B"
                 members={displayData.nodalOfficers}
+                eagerFirstRow={firstSection === 'nodalOfficers'}
                 onSelect={openProfile}
               />
             )}
@@ -241,6 +241,7 @@ const TeamPage = () => {
                 title="Faculty Board"
                 accent="#A8D5BA"
                 members={displayData.facultyMembers}
+                eagerFirstRow={firstSection === 'facultyMembers'}
                 onSelect={openProfile}
               />
             )}
@@ -251,6 +252,7 @@ const TeamPage = () => {
                 title="Executive Committee"
                 accent="#2E2E2E"
                 members={displayData.coreTeam}
+                eagerFirstRow={firstSection === 'coreTeam'}
                 onSelect={openProfile}
               />
             )}
@@ -260,6 +262,7 @@ const TeamPage = () => {
               <MemberGridSection
                 title="Member Network"
                 members={displayData.teamMembers}
+                eagerFirstRow={firstSection === 'teamMembers'}
                 onSelect={openProfile}
               />
             )}
@@ -316,7 +319,7 @@ const SectionHeader = ({ title, count, accent }) => (
 // EDITORIAL SECTION (Nodal Officers / Faculty)
 // Large portrait cards with 3D tilt + magnetic hover
 // ─────────────────────────────────────────────────────────────────────────────
-const EditorialSection = ({ title, accent, members, onSelect }) => (
+const EditorialSection = ({ title, accent, members, eagerFirstRow, onSelect }) => (
   <section className="mb-24">
     <SectionHeader title={title} count={members.length} accent={accent} />
     <div className="container mx-auto px-6">
@@ -328,7 +331,7 @@ const EditorialSection = ({ title, accent, members, onSelect }) => (
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.07, duration: 0.4, ease: "easeOut" }}
           >
-            <EditorialCard member={m} onSelect={onSelect} />
+            <EditorialCard member={m} onSelect={onSelect} loading={eagerFirstRow && i < 4 ? 'eager' : 'lazy'} />
           </Motion.div>
         ))}
       </div>
@@ -339,8 +342,8 @@ const EditorialSection = ({ title, accent, members, onSelect }) => (
 // ─────────────────────────────────────────────────────────────────────────────
 // EDITORIAL CARD
 // ─────────────────────────────────────────────────────────────────────────────
-const EditorialCard = ({ member, onSelect }) => {
-  const [imgError, setImgError] = useState(false);
+const EditorialCard = ({ member, onSelect, loading }) => {
+  const portrait = useCloudinaryImage(member.image, 640);
   const [hovered, setHovered]   = useState(false);
   const [focused, setFocused] = useState(false);
   const cardRef = useRef(null);
@@ -374,14 +377,14 @@ const EditorialCard = ({ member, onSelect }) => {
     >
       {/* Portrait */}
       <div className="aspect-[3/4] relative overflow-hidden bg-gray-900">
-        {!imgError && member.image ? (
+        {portrait.src ? (
           <Motion.img
-            src={member.image}
+            {...portrait}
             alt={member.name}
+            loading={loading}
             className="w-full h-full object-cover object-top"
             animate={{ scale: hovered ? 1.07 : 1 }}
             transition={{ duration: 0.55, ease: "easeOut" }}
-            onError={() => setImgError(true)}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-900 to-gray-700">
@@ -453,7 +456,7 @@ const EditorialCard = ({ member, onSelect }) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // MEMBER GRID SECTION
 // ─────────────────────────────────────────────────────────────────────────────
-const MemberGridSection = ({ title, members, onSelect }) => (
+const MemberGridSection = ({ title, members, eagerFirstRow, onSelect }) => (
   <section className="mb-20">
     <SectionHeader title={title} count={members.length} accent="#8A8A8A" />
     <div className="container mx-auto px-6">
@@ -466,8 +469,8 @@ const MemberGridSection = ({ title, members, onSelect }) => (
         }}
         className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3"
       >
-        {members.map((m) => (
-          <MemberCard key={m.id} member={m} onSelect={onSelect} />
+        {members.map((m, i) => (
+          <MemberCard key={m.id} member={m} onSelect={onSelect} loading={eagerFirstRow && i < 6 ? 'eager' : 'lazy'} />
         ))}
       </Motion.div>
     </div>
@@ -477,8 +480,8 @@ const MemberGridSection = ({ title, members, onSelect }) => (
 // ─────────────────────────────────────────────────────────────────────────────
 // MEMBER CARD (compact circular)
 // ─────────────────────────────────────────────────────────────────────────────
-const MemberCard = ({ member, onSelect }) => {
-  const [imgError, setImgError] = useState(false);
+const MemberCard = ({ member, onSelect, loading }) => {
+  const portrait = useCloudinaryImage(member.image, 192);
   const initials = (member.name || "?").split(" ").map((w) => w[0]).slice(0, 2).join("");
 
   return (
@@ -491,12 +494,12 @@ const MemberCard = ({ member, onSelect }) => {
       className="group flex flex-col items-center text-center p-4 bg-white border border-gray-200 hover:border-accent/40 transition-all duration-200 cursor-pointer"
     >
       <div className="relative w-16 h-16 mb-3 overflow-hidden rounded-full ring-2 ring-gray-100 group-hover:ring-accent/40 transition-all flex-shrink-0">
-        {!imgError && member.image ? (
+        {portrait.src ? (
           <img
-            src={member.image}
+            {...portrait}
             alt={member.name}
+            loading={loading}
             className="w-full h-full object-cover object-top"
-            onError={() => setImgError(true)}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-800 to-gray-600">

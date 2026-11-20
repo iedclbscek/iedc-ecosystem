@@ -5,6 +5,7 @@ import OTP from "../models/SecondYearRepOTP.js";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { sendMail } from "../utils/mailer.js";
+import { normalizeOtpRecipient } from "../utils/otpRecipient.js";
 import { clientIp, consumeRateLimit } from "../utils/simpleRateLimit.js";
 
 const OTP_MAX_ATTEMPTS = 5;
@@ -14,8 +15,7 @@ const MIN_ANSWER_LENGTH = 30;
 const readString = (value) => typeof value === "string" ? value.trim() : "";
 const normalizeEmail = (value) => readString(value).toLowerCase();
 const identityIsValid = (membershipId, email) =>
-  membershipId.length > 0 && membershipId.length <= 100 &&
-  email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  membershipId.length > 0 && membershipId.length <= 100 && Boolean(email);
 
 // Second-year students joined in 2025, so their membership IDs start with "IEDC25".
 // IEDC24 = 3rd year, IEDC26 = 1st year.
@@ -92,7 +92,7 @@ export const requestVerification = async (req, res) => {
     }
 
     const membershipId = readString(req.body?.membershipId);
-    const email = normalizeEmail(req.body?.email);
+    const email = normalizeOtpRecipient(req.body?.email);
 
     if (!identityIsValid(membershipId, email)) {
       return res.status(400).json({ message: "Membership ID and registered email are required." });
@@ -178,7 +178,7 @@ export const requestVerification = async (req, res) => {
 export const verifyOtp = async (req, res) => {
   try {
     const membershipId = readString(req.body?.membershipId);
-    const email = normalizeEmail(req.body?.email);
+    const email = normalizeOtpRecipient(req.body?.email);
     const otp = readString(req.body?.otp);
 
     if (!identityIsValid(membershipId, email) || !/^\d{6}$/.test(otp)) {

@@ -6,9 +6,9 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import { sendMail } from "../utils/mailer.js";
+import { normalizeOtpRecipient as normalizeEmail } from "../utils/otpRecipient.js";
 
 const readString = (value) => typeof value === "string" ? value.trim() : "";
-const normalizeEmail = (value) => readString(value).toLowerCase();
 const scope = "first_year_rep";
 const invalidSession = "Invalid or expired session. Please verify your membership again.";
 const invalidOtp = "OTP expired or invalid";
@@ -226,12 +226,6 @@ export const submitApplication = async (req, res) => {
       return res.status(400).json({ message: "Your membership record is missing an admission number. Please contact IEDC to update it before applying." });
     }
 
-    // Final duplicate check
-    const existingApp = await FirstYearRepresentativeApplication.findOne({ membershipId: registration.membershipId }).lean();
-    if (existingApp) {
-      return res.status(409).json({ message: "APPLICATION ALREADY SUBMITTED: An application for this membership has already been received." });
-    }
-
     const application = await FirstYearRepresentativeApplication.create({
       membershipId: registration.membershipId,
       memberSnapshot: buildMemberSnapshot(registration, profile),
@@ -239,14 +233,19 @@ export const submitApplication = async (req, res) => {
       teamworkInitiative: readString(answers.teamworkInitiative),
       representativeIdea: readString(answers.representativeIdea),
       status: "Applied"
+    }).catch(async (err) => {
+      if (err.code === 11000) return null;
+      // Validation runs before the unique index if a prior applicant's record is now incomplete.
+      if (err instanceof mongoose.Error.ValidationError &&
+          await FirstYearRepresentativeApplication.exists({ membershipId: registration.membershipId })) return null;
+      throw err;
     });
+    if (!application) {
+      return res.status(409).json({ message: "APPLICATION ALREADY SUBMITTED: An application for this membership has already been received." });
+    }
 
     res.status(201).json({ success: true, message: "Application submitted successfully", applicationId: application._id });
   } catch (err) {
-    // Mongo duplicate key error
-    if (err.code === 11000) {
-      return res.status(409).json({ message: "An application has already been submitted for this membership." });
-    }
     res.status(500).json({ message: "Server error", error: err.message });
   }
 };

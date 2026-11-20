@@ -11,6 +11,7 @@ import {
 } from "react-icons/fa";
 import publicApi from "../services/publicApi.js";
 import { ProfileSkeleton, PublicErrorState } from "../components/ui/PublicPageState";
+import { useCloudinaryImage } from "../utils/cloudinaryImage";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EXECOM PROFILE PAGE — /team/:id
@@ -28,7 +29,7 @@ const ExecomProfilePage = ({ memberId }) => {
   const [member, setMember] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [imgError, setImgError] = useState(false);
+  const portrait = useCloudinaryImage(member?.imageUrl, 640, member);
   const [copied, setCopied] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [showLink, setShowLink] = useState(false);
@@ -43,7 +44,6 @@ const ExecomProfilePage = ({ memberId }) => {
           `${API_BASE_URL}/api/public/execom/${encodeURIComponent(id)}`, { signal: controller.signal }
         );
         setMember(data.member);
-        setImgError(false);
         setCopied(false);
         setShowLink(false);
       } catch (err) {
@@ -88,7 +88,6 @@ const ExecomProfilePage = ({ memberId }) => {
   const name = member.user?.name || "Unknown";
   const role = member.roleTitle || "Member";
   const year = member.year || "";
-  const image = member.imageUrl || "";
   const membershipId = (member.user?.membershipId || "").toUpperCase();
   const registration = member.user?.registration;
   const department = registration?.department || "";
@@ -151,12 +150,11 @@ const ExecomProfilePage = ({ memberId }) => {
                 className={memberId ? "w-full" : "w-full lg:w-[380px] flex-shrink-0"}
               >
                 <div className={`relative overflow-hidden bg-gray-900 ${memberId ? "aspect-[2/1] sm:aspect-[3/4]" : "aspect-[3/4]"}`}>
-                  {!imgError && image ? (
+                  {portrait.src ? (
                     <img
-                      src={image}
+                      {...portrait}
                       alt={name}
                       className="w-full h-full object-cover object-top"
-                      onError={() => setImgError(true)}
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-900 to-gray-700">

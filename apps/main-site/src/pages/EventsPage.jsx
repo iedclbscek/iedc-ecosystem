@@ -1,12 +1,12 @@
 import { isCancel } from 'axios';
 import { useState, useEffect } from 'react';
 import { motion as Motion, AnimatePresence } from 'framer-motion';
-import { FaCalendarAlt, FaMapMarkerAlt, FaFilter, FaArrowRight, FaHistory, FaPlus } from 'react-icons/fa';
+import { FaCalendarAlt, FaMapMarkerAlt, FaArrowRight, FaHistory } from 'react-icons/fa';
 import publicApi from '../services/publicApi.js';
 import { normalizePublicEvent, publicEventRegistration } from '../utils/publicEvent';
+import { useCloudinaryImage } from '../utils/cloudinaryImage';
 import { EventsSkeleton, PublicErrorState } from '../components/ui/PublicPageState';
-import EventDetailModal from '../components/ui/EventDetailModal'; // Assuming you have this
-import ProposeEventModal from '../components/ui/ProposeEventModal'; // Assuming you have this
+import EventDetailModal from '../components/ui/EventDetailModal';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000" : "");
 if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) throw new Error("VITE_API_URL is required in production");
@@ -18,7 +18,6 @@ const EventsPage = () => {
   const [pastEvents, setPastEvents] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [showProposeModal, setShowProposeModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(null);
   const [error, setError] = useState('');
@@ -109,11 +108,6 @@ const EventsPage = () => {
     setIsModalOpen(true);
   };
 
-  const handleProposalSubmitted = () => {
-    setShowProposeModal(false);
-    // Add toast notification logic here
-  };
-
   if (loading) return <EventsSkeleton />;
   if (error) return <PublicErrorState title="Events unavailable" message={error} onRetry={() => setRetryNonce((value) => value + 1)} />;
 
@@ -175,16 +169,6 @@ const EventsPage = () => {
             ))}
           </div>
 
-          {/* Action Button temporarily hidden */}
-          {/*
-          <button 
-            onClick={() => setShowProposeModal(true)}
-            className="flex items-center gap-2 px-6 py-2 bg-accent text-white font-bold text-sm hover:bg-accent-dark transition-colors shadow-lg shadow-accent/20 whitespace-nowrap"
-          >
-            <FaPlus className="text-xs" />
-            <span className="uppercase tracking-wide">Initiate_Event</span>
-          </button>
-          */}
         </div>
       </section>
       {/* --- UPCOMING DEPLOYMENTS --- */}
@@ -292,18 +276,13 @@ const EventsPage = () => {
         onClose={() => setIsModalOpen(false)}
       />
 
-      <ProposeEventModal
-        isOpen={showProposeModal}
-        onClose={() => setShowProposeModal(false)}
-        onProposalSubmitted={handleProposalSubmitted}
-      />
     </div>
   );
 };
 
 // --- SUB-COMPONENT: The "Dossier" Card ---
 const EventCard = ({ event, index, onClick }) => {
-  const [failedPoster, setFailedPoster] = useState(null);
+  const poster = useCloudinaryImage(event.image, 640);
   const dateObj = event.date;
   const { isOpen } = publicEventRegistration(event);
   
@@ -335,12 +314,12 @@ const EventCard = ({ event, index, onClick }) => {
 
       {/* 2. Image Area */}
       <div className="relative h-64 overflow-hidden bg-gray-100 flex items-center justify-center">
-        {event.image && failedPoster !== event.image ? (
+        {poster.src ? (
           <img 
-            src={event.image}
+            {...poster}
+            loading={index < 3 ? 'eager' : 'lazy'}
             alt={event.title} 
             className="w-full h-full object-contain grayscale group-hover:grayscale-0 transition-all duration-500 scale-100 group-hover:scale-105"
-            onError={() => setFailedPoster(event.image)}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-300 font-mono text-4xl font-black">

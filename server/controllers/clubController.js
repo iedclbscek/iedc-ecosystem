@@ -7,6 +7,20 @@ import { findRemovedClubUserIds, getClubEventAccess } from "../utils/authorizati
 
 const normalize = (v) => String(v ?? "").trim();
 
+async function upsertClubLeads(club) {
+  const leadIds = [...new Map(club.managerUsers.map((id) => [String(id), id])).values()];
+  if (leadIds.length === 0) return;
+
+  await ClubMembership.bulkWrite(leadIds.map((userId) => ({
+    updateOne: {
+      filter: { clubId: club._id, userId },
+      update: { $set: { role: "lead", scope: "club", status: "active" } },
+      upsert: true,
+      setDefaultsOnInsert: true,
+    },
+  })), { ordered: false, throwOnValidationError: true });
+}
+
 function presentClub(club, user, memberships) {
   const ownMembership = memberships.find((row) => String(row.userId) === String(user.id));
   const access = getClubEventAccess({ club, user, membership: ownMembership });
@@ -91,17 +105,7 @@ export const createClub = async (req, res) => {
       editorUsers,
       memberRegistrations,
     });
-    if (managerUsers.length > 0) {
-      await Promise.all(
-        managerUsers.map((userId) =>
-          ClubMembership.findOneAndUpdate(
-            { clubId: club._id, userId },
-            { $set: { role: "lead", scope: "club", status: "active" } },
-            { upsert: true, setDefaultsOnInsert: true },
-          ),
-        ),
-      );
-    }
+    await upsertClubLeads(club);
 
     const populated = await Club.findById(club._id)
       .populate("memberUsers", "name email membershipId role")
@@ -206,17 +210,7 @@ export const updateClub = async (req, res) => {
         { $set: { status: "inactive" } },
       );
     }
-    if (club.managerUsers.length > 0) {
-      await Promise.all(
-        club.managerUsers.map((userId) =>
-          ClubMembership.findOneAndUpdate(
-            { clubId: club._id, userId },
-            { $set: { role: "lead", scope: "club", status: "active" } },
-            { upsert: true, setDefaultsOnInsert: true },
-          ),
-        ),
-      );
-    }
+    await upsertClubLeads(club);
 
     const populated = await Club.findById(club._id)
       .populate("memberUsers", "name email membershipId role")

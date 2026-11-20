@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import mongoose from 'mongoose';
 import Event from '../models/Event.js';
 import {listPublicEvents,getPublicEventById} from './eventController.js';
 test('public events reject malformed club IDs and constrain valid queries to that club',async()=>{
@@ -34,4 +36,47 @@ test('public event detail retains generic 500 responses for database failures',a
  t.mock.method(Event,'findById',()=>{throw new Error('Private database detail');});
  const res=response();await getPublicEventById({params:{id:'69dcd2a57e6d74eec8f4cd7a'}},res);
  assert.equal(res.statusCode,500);assert.deepEqual(res.body,{success:false,message:'Failed to fetch event'});
+});
+
+test('public categories deduplicate candidates before joining clubs and preserve legacy values', { skip: !process.env.TEST_MONGO_URI }, async () => {
+ const dbName = 'public_event_categories_' + randomUUID().replaceAll('-', '');
+ await mongoose.connect(process.env.TEST_MONGO_URI, { dbName, monitorCommands: true });
+ try {
+  const clubs = mongoose.connection.collection('clubs');
+  const aliasClub = new mongoose.Types.ObjectId();
+  const defaultClub = new mongoose.Types.ObjectId();
+  await clubs.insertMany([{ _id: aliasClub, name: 'Overridden' }, { _id: defaultClub, name: 'Club name' }]);
+  const published = { status: 'published', visibility: 'public' };
+  await Event.collection.insertMany([
+   { ...published, club: aliasClub, category: 'Alias' },
+   { ...published, club: aliasClub, category: 'Alias' },
+   { ...published, club: defaultClub },
+   { ...published, club: defaultClub, category: null },
+   { ...published, club: defaultClub, category: '' },
+   { ...published, club: new mongoose.Types.ObjectId() },
+   { category: 'Legacy' },
+   { status: 'draft', visibility: 'public', category: 'Draft' },
+   { status: 'published', visibility: 'private', category: 'Private' },
+  ]);
+
+  let categoryPipeline;
+  mongoose.connection.getClient().on('commandStarted', ({ command, commandName }) => {
+   if (commandName === 'aggregate' && command.aggregate === Event.collection.name && command.pipeline.at(-1)?.$sort?._id === 1) {
+    categoryPipeline = command.pipeline;
+   }
+  });
+  const res = response();
+  await listPublicEvents({ query: { includeCategories: 'true', limit: '1' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.events.length, 1);
+  assert.equal(res.body.hasMore, true);
+  assert.deepEqual(res.body.categories, ['Alias', 'Club name', 'IEDC', 'Legacy']);
+  assert.ok(categoryPipeline);
+  const group = categoryPipeline.findIndex(stage => stage.$group);
+  const lookup = categoryPipeline.findIndex(stage => stage.$lookup);
+  assert.ok(group >= 0 && lookup > group);
+ } finally {
+  try { await mongoose.connection.dropDatabase(); }
+  finally { await mongoose.disconnect(); }
+ }
 });

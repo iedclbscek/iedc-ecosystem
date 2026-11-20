@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNexusPage } from './nexusService.js';
+import { getNexusCatalogue, getNexusEvents, getNexusPage } from './nexusService.js';
 test('a detail withdrawal after catalogue load never restores a legacy page',async()=>{
  const original=globalThis.fetch;
  globalThis.fetch=async url=>String(url).endsWith('/nexus')?{ok:true,json:async()=>({pages:[],withdrawn:[]})}:{ok:false,status:404,json:async()=>({withdrawn:true,message:'Withdrawn'})};
@@ -31,8 +31,41 @@ test('published Nexus pages need one request and no directory round trip', async
 });
 
 test('Nexus reads bypass responses cached for the admin origin', async () => {
- const {getNexusCatalogue}=await import('./nexusService.js');
  const original=globalThis.fetch;
  globalThis.fetch=async(_url,options)=>{assert.equal(options.cache,'no-store');return {ok:true,json:async()=>({pages:[],withdrawn:[],order:[]})};};
  try {await getNexusCatalogue();} finally {globalThis.fetch=original;}
+});
+
+test('published Nexus directory cards respect display order and exclude withdrawn clubs', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    pages: [
+      { slug: 'gdg', card: { title: 'Updated Developer Club', summary: 'Build together', cover: '/gdg.webp' } },
+      { slug: 'robotics-lab', card: { title: 'Robotics Lab' } },
+    ],
+    withdrawn: ['gdg'],
+    order: ['robotics-lab'],
+  }));
+
+  const { communities, withdrawn } = await getNexusCatalogue();
+  assert.deepEqual(communities[0], {
+    id: 'robotics-lab', path: '/nexus/robotics-lab', name: 'Robotics Lab', description: '', cover: '',
+  });
+  assert.ok(communities.length > 1, 'unmodified legacy communities are still listed');
+  assert.equal(communities.some(community => community.id === 'gdg'), false);
+  assert.deepEqual(withdrawn, ['gdg']);
+});
+
+test('a Nexus community requests only its own events and passes the cancellation signal', async t => {
+  const controller = new AbortController();
+  const events = [{ _id: 'event-1', title: 'Robotics Workshop', location: 'Innovation Lab' }];
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input, 'https://iedc.example.invalid');
+    assert.equal(url.pathname, '/api/events');
+    assert.equal(url.searchParams.get('clubId'), 'robotics & electronics');
+    assert.equal(url.searchParams.get('limit'), '12');
+    assert.equal(options.signal, controller.signal);
+    return Response.json({ events });
+  });
+
+  assert.deepEqual(await getNexusEvents('robotics & electronics', controller.signal), events);
 });

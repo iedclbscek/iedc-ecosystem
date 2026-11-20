@@ -19,11 +19,11 @@ import {
   fetchClubs,
   fetchClubEvents,
   fetchEvents,
-  fetchUsers,
   searchStudents,
   updateClub,
   updateClubEvent,
   updateEvent,
+  userDirectoryQuery,
 } from '../api/adminService';
 import { me } from '../api/authService';
 import { useViewMode } from '../context/ViewModeContext';
@@ -203,9 +203,8 @@ function ClubsEvents({ tabs }) {
     retry: false,
   });
 
-  const { data: usersData } = useQuery({
-    queryKey: ['users'],
-    queryFn: () => fetchUsers(),
+  const { data: usersData, isError: usersError } = useQuery({
+    ...userDirectoryQuery(meData?.id),
     enabled: hasWorkspacePermission(meData, 'users') && (isCreateClubOpen || isEditClubOpen || isCreateEventOpen || isEditEventOpen),
     retry: false,
   });
@@ -228,7 +227,7 @@ function ClubsEvents({ tabs }) {
 
   const selectedClub = scopedClubs.find((c) => String(c?._id) === String(selectedClubId)) || null;
   const clubUsers = [...(selectedClub?.managerUsers || []), ...(selectedClub?.editorUsers || []), ...(selectedClub?.memberUsers || []), ...(eventEditing?.coordinatorUsers || [])];
-  const users = hasWorkspacePermission(meData, 'users') ? (usersData?.users || []) :
+  const users = hasWorkspacePermission(meData, 'users') && !usersError ? (usersData?.users || []) :
     [...new Map(clubUsers.filter(user => user?._id).map(user => [String(user._id), user])).values()];
   const isAdmin = normalizePortalRole(meData?.role) === 'super_admin';
   const selectedAccess = getWorkspaceAccess(meData, selectedClubId);
@@ -1132,9 +1131,8 @@ function LegacyEvents({ tabs }) {
     retry: false,
   });
 
-  const { data: usersData } = useQuery({
-    queryKey: ['users'],
-    queryFn: () => fetchUsers(),
+  const { data: usersData, isError: usersError } = useQuery({
+    ...userDirectoryQuery(meData?.id),
     enabled: hasWorkspacePermission(meData, 'users') && (isCreateOpen || isEditOpen),
     retry: false,
   });
@@ -1142,7 +1140,7 @@ function LegacyEvents({ tabs }) {
   const events = Array.isArray(eventsData?.events) ? eventsData.events : [];
 
 
-  const coordinatorOptions = hasWorkspacePermission(meData, 'users')
+  const coordinatorOptions = hasWorkspacePermission(meData, 'users') && !usersError
     ? usersData?.users || []
     : selected?.coordinatorUsers?.length ? selected.coordinatorUsers : [selected?.coordinatorUser].filter(Boolean);
 

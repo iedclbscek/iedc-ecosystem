@@ -23,7 +23,10 @@ async function run(handler, body = {}, token) {
 const mongoUri = process.env.TEST_MONGO_URI;
 
 test("first-year verification and application use the same registration record", { skip: !mongoUri }, async (t) => {
-  await mongoose.connect(mongoUri, { dbName: `first_year_test_${randomUUID().replaceAll("-", "")}` });
+  await mongoose.connect(mongoUri, {
+    dbName: `first_year_test_${randomUUID().replaceAll("-", "")}`,
+    monitorCommands: true,
+  });
   t.after(async () => {
     try { await mongoose.connection.dropDatabase(); }
     finally { await mongoose.disconnect(); }
@@ -75,11 +78,26 @@ test("first-year verification and application use the same registration record",
   assert.equal(await Application.countDocuments(), 0);
 
   await Registration.updateOne({ _id: member._id }, { email: member.email });
-  const submitted = await run(submitApplication, body, otpToken);
-  assert.equal(submitted.statusCode, 201);
+  const applicationCommands = [];
+  const client = mongoose.connection.getClient();
+  const recordApplicationCommand = ({ commandName, command }) => {
+    if (command[commandName] === Application.collection.name) applicationCommands.push(commandName);
+  };
+  client.on("commandStarted", recordApplicationCommand);
+  const submissions = await Promise.all([1, 2].map(() => run(submitApplication, body, otpToken)));
+  client.off("commandStarted", recordApplicationCommand);
+  assert.deepEqual(submissions.map(({ statusCode }) => statusCode).sort(), [201, 409]);
+  assert.deepEqual(applicationCommands, ["insert", "insert"]);
+  const submitted = submissions.find(({ statusCode }) => statusCode === 201);
   const application = await Application.findById(submitted.body.applicationId).lean();
   assert.equal(application.membershipId, member.membershipId);
   assert.deepEqual(application.memberSnapshot, { ...profile, class: "A", phone: "9876543210" });
   assert.equal(application.motivation, body.answers.motivation);
-  assert.equal((await run(submitApplication, body, otpToken)).statusCode, 409);
+  const duplicate = await run(submitApplication, body, otpToken);
+  assert.equal(duplicate.statusCode, 409);
+
+  await Registration.collection.updateOne({ _id: member._id }, { $unset: { phone: 1 } });
+  const legacyDuplicate = await run(submitApplication, { answers: body.answers }, otpToken);
+  assert.equal(legacyDuplicate.statusCode, 409);
+  assert.deepEqual(legacyDuplicate.body, duplicate.body);
 });

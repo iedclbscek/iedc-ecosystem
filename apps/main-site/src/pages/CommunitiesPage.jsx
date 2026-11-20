@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import CommunityIcon from '../components/community/CommunityIcon.jsx';
 import useNexusCatalogue from '../utils/useNexusCatalogue.js';
+import { useCloudinaryImage } from '../utils/cloudinaryImage';
 import { RouteSkeleton, PublicErrorState } from '../components/ui/PublicPageState.jsx';
 
 const CommunitiesPage = () => {
@@ -149,6 +150,8 @@ const CommunitiesPage = () => {
 
 // --- SUB-COMPONENT: The "Module" Card ---
 const NexusCard = ({ community, index }) => {
+  const cover = useCloudinaryImage(community.cover, 192);
+
   return (
     <Motion.div
       variants={{
@@ -165,7 +168,7 @@ const NexusCard = ({ community, index }) => {
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-gray-50 border border-gray-200 flex items-center justify-center text-gray-500 group-hover:bg-accent group-hover:text-white group-hover:border-accent transition-colors duration-300">
                 {/* Fallback to generic icon if not found */}
-                {community.cover ? <img src={community.cover} alt="" className="w-full h-full object-cover"/> : <CommunityIcon name={community.iconName}/>}
+                {cover.src ? <img {...cover} alt="" className="w-full h-full object-cover"/> : <CommunityIcon name={community.iconName}/>}
               </div>
               <div className="flex flex-col">
                 <span className="font-mono text-[10px] text-gray-400 uppercase tracking-wider">
