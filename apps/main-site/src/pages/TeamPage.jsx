@@ -56,6 +56,15 @@ const TeamPage = () => {
   const [retryNonce, setRetryNonce] = useState(0);
   const [rosterRetry, setRosterRetry] = useState(0);
   const initialRosterYearRef = useRef(null);
+  const rosterStartRef = useRef(null);
+
+  function changeYear(year) {
+    setSearchQuery("");
+    if (year === selectedYear) return;
+    setSelectedYear(year);
+    rosterStartRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }
+
   function openProfile(event, member) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
@@ -176,6 +185,7 @@ const TeamPage = () => {
       </section>
 
       {/* ── STICKY CONTROLS ──────────────────────────────────────────────── */}
+      <div ref={rosterStartRef} className="scroll-mt-20" />
       <section className="sticky top-20 z-30 bg-[#F5F5F0]/95 backdrop-blur-md border-b border-gray-200 py-3 shadow-sm">
         <div className="container mx-auto px-6 flex flex-col sm:flex-row justify-between items-center gap-3">
           {/* Year pills */}
@@ -189,7 +199,8 @@ const TeamPage = () => {
               availableYears.map((year) => (
                 <button
                   key={year}
-                  onClick={() => { setSelectedYear(year); setSearchQuery(""); }}
+                  type="button"
+                  onClick={() => changeYear(year)}
                   aria-pressed={selectedYear === year}
                   className={`px-4 py-2 font-mono text-xs font-bold transition-all border whitespace-nowrap ${
                     selectedYear === year
@@ -217,7 +228,7 @@ const TeamPage = () => {
       </section>
 
       {/* ── CONTENT ──────────────────────────────────────────────────────── */}
-      <div className="py-20">
+      <div className="py-12 sm:py-20">
         {loading ? (
           <TeamSkeleton />
         ) : loadError ? (
@@ -323,7 +334,7 @@ const EditorialSection = ({ title, accent, members, eagerFirstRow, onSelect }) =
   <section className="mb-24">
     <SectionHeader title={title} count={members.length} accent={accent} />
     <div className="container mx-auto px-6">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-6">
         {members.map((m, i) => (
           <Motion.div
             key={m.id}
@@ -388,7 +399,7 @@ const EditorialCard = ({ member, onSelect, loading }) => {
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-900 to-gray-700">
-            <span className="text-7xl font-black text-white/10 select-none">{initials}</span>
+            <span className="text-5xl sm:text-7xl font-black text-white/10 select-none">{initials}</span>
           </div>
         )}
 
@@ -396,21 +407,21 @@ const EditorialCard = ({ member, onSelect, loading }) => {
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
 
         {/* Info block — always visible, socials slide in on hover */}
-        <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 p-5">
+        <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 p-3 sm:p-5">
           {/* Animated accent bar */}
           <Motion.div
-            className="h-[2px] bg-accent rounded-full mb-3"
+            className="h-[2px] bg-accent rounded-full mb-2 sm:mb-3"
             animate={{ width: hovered ? 52 : 20 }}
             transition={{ duration: 0.3 }}
           />
-          <h3 className="min-h-[2.5em] font-black text-white text-base leading-tight">{member.name}</h3>
+          <h3 className="min-h-[2.5em] font-black text-white text-xs sm:text-base leading-tight [overflow-wrap:anywhere]">{member.name}</h3>
           <p className="font-mono text-white/55 text-[10px] uppercase tracking-widest mt-1 line-clamp-1">
             {member.role}
           </p>
 
           {/* Social links */}
           <Motion.div
-            className="flex min-h-7 gap-2 mt-3"
+            className="flex min-h-7 gap-2 mt-2 sm:mt-3"
             animate={{ opacity: hovered || focused ? 1 : 0, y: hovered || focused ? 0 : 8 }}
             transition={{ duration: 0.2, delay: hovered ? 0.06 : 0 }}
           >
