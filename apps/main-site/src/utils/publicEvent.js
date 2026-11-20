@@ -51,8 +51,7 @@ export function publicEventRegistration(event, now = new Date()) {
   const end = event.endDate || event.date;
   const isPast = Boolean(event.isPast || (end && end < now) || ['completed', 'cancelled'].includes(event.status));
   const deadline = parseEventDate(event.registrationDeadline);
-  const internalRegistration = event.isRegistrationOpen === true && !event.registrationLink && !event.registrationUrl;
-  const isOpen = Boolean((registrationHref || internalRegistration) && event.isRegistrationOpen !== false &&
+  const isOpen = Boolean(registrationHref && event.isRegistrationOpen !== false &&
     !isPast && !event.isFull && !(deadline && deadline < now));
   return { registrationHref, externalHref, isOpen, isPast };
 }

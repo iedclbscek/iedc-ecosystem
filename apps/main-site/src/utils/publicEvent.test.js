@@ -36,9 +36,10 @@ test('closed, full, past, cancelled and invalid-link events do not offer registr
   ]) assert.equal(registration(fields).isOpen, false, JSON.stringify(fields));
 });
 
-test('legacy event dates, images, links and explicit internal registration remain supported', () => {
+test('legacy event dates, images and external registration links remain supported', () => {
   const event = normalizePublicEvent({
     date: '2026-11-20', time: 'Afternoon', image: '/legacy.jpg', venue: 'Hall', isRegistrationOpen: true,
+    registrationUrl: 'https://example.org/legacy-registration',
   });
   assert.equal(event.time, 'Afternoon');
   assert.equal(event.image, '/legacy.jpg');
@@ -53,4 +54,19 @@ test('only real poster URLs render; missing or placeholder data posters are omit
  }
  assert.equal(normalizePublicEvent({posterUrl:'https://res.cloudinary.com/example/image/upload/poster.jpg'}).image,'https://res.cloudinary.com/example/image/upload/poster.jpg');
  assert.equal(normalizePublicEvent({posterUrl:'data:image/svg+xml,mock',image:'/uploaded.jpg'}).image,'/uploaded.jpg');
+});
+
+test('a legacy open flag never offers unsupported internal enrollment', () => {
+  for (const fields of [
+    {}, { registrationLink: '', registrationUrl: '' },
+    { registrationLink: '   ' }, { registrationUrl: 'broken link' },
+    { externalLink: 'https://example.org/event-information' },
+  ]) {
+    const event = normalizePublicEvent({
+      startAt: '2026-11-20T08:30:00Z', isRegistrationOpen: true, ...fields,
+    });
+    const result = publicEventRegistration(event, now);
+    assert.equal(result.registrationHref, '', JSON.stringify(fields));
+    assert.equal(result.isOpen, false, JSON.stringify(fields));
+  }
 });

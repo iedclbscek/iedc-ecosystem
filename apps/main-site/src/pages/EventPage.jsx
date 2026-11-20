@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import publicApi from '../services/publicApi.js';
 import { normalizePublicEvent, parseEventDate, publicEventRegistration } from '../utils/publicEvent';
-import EventRegistrationModal from '../components/ui/EventRegistrationModal';
 import { EventDetailSkeleton, PublicErrorState } from '../components/ui/PublicPageState';
 
 const EventPage = () => {
@@ -31,7 +30,6 @@ const EventPage = () => {
   const [event, setEvent] = useState(null);
   const [failedPoster, setFailedPoster] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [showRegistrationModal, setShowRegistrationModal] = useState(false);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(null);
   const [copyStatus, setCopyStatus] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -376,25 +374,16 @@ const EventPage = () => {
                 </div>
               </div>
 
-              {isOpen ? (
-                registrationHref ? (
-                  <a
-                    href={registrationHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full block text-center bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors font-medium mb-3"
-                  >
-                    Register Now
-                  </a>
-                ) : (
-                  <button
-                    onClick={() => setShowRegistrationModal(true)}
-                    className="w-full bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors font-medium mb-3"
-                  >
-                    Register Now
-                  </button>
-                )
-              ) : null}
+              {isOpen && (
+                <a
+                  href={registrationHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full block text-center bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors font-medium mb-3"
+                >
+                  Register Now
+                </a>
+              )}
 
               {event.isFull && (
                 <div className="w-full bg-red-100 text-red-800 py-3 px-4 rounded-lg text-center font-medium mb-3">
@@ -499,19 +488,6 @@ const EventPage = () => {
           </div>
         </div>
       </div>
-
-      {/* Registration Modal */}
-      {showRegistrationModal && (
-        <EventRegistrationModal
-          isOpen={showRegistrationModal}
-          onClose={() => setShowRegistrationModal(false)}
-          event={event}
-          onSuccess={() => {
-            setShowRegistrationModal(false);
-            fetchEvent(); // Refresh event data
-          }}
-        />
-      )}
 
       {/* Photo Viewer Modal */}
       {selectedPhotoIndex !== null && (

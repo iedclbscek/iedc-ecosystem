@@ -4,6 +4,8 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { createOriginPolicy } from "./utils/originPolicy.js";
 import connectDB, { isDatabaseReady } from "./config/db.js";
+import FirstYearRepOTP from "./models/FirstYearRepOTP.js";
+import FirstYearRepresentativeApplication from "./models/FirstYearRepresentativeApplication.js";
 import SecondYearRepOTP from "./models/SecondYearRepOTP.js";
 import SecondYearRepresentativeApplication from "./models/SecondYearRepresentativeApplication.js";
 import { seedAdminUser } from "./utils/seedAdmin.js";
@@ -23,6 +25,7 @@ import secondYearRepRoutes from "./routes/secondYearRepRoutes.js";
 dotenv.config();
 await connectDB();
 await Promise.all([
+  FirstYearRepOTP.init(), FirstYearRepresentativeApplication.init(),
   SecondYearRepOTP.init(), SecondYearRepresentativeApplication.init(),
   ensureRegistrationAdmissionNoIndex(), seedAdminUser(), seedEmailTemplates(),
 ]);

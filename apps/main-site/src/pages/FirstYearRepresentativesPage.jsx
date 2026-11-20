@@ -203,8 +203,6 @@ const FirstYearRepresentativesPage = () => {
 
   const validateStep2 = () => {
     const newErrors = {};
-    if (!profile.name.trim()) newErrors.name = "Required";
-    if (!profile.email.trim()) newErrors.email = "Required";
     if (!profile.phone.trim()) newErrors.phone = "Required";
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -241,6 +239,12 @@ const FirstYearRepresentativesPage = () => {
       setCurrentStep(5); // Success step
       sessionStorage.removeItem('fyr_application_draft');
     } catch (err) {
+      if (err.response?.status === 401) {
+        setOtpToken('');
+        setOtp('');
+        setShowOtp(false);
+        setCurrentStep(1);
+      }
       toast.error(err.response?.data?.message || err.message);
     } finally {
       setIsSubmitting(false);
@@ -586,11 +590,11 @@ const FirstYearRepresentativesPage = () => {
                     02 // Confirm Details
                   </h3>
                   <p className="text-sm text-text-light mb-6">
-                    Please review your profile details. You can update your contact info if necessary.
+                    Review your verified membership details. You can update your class and phone number for this application.
                   </p>
                   
                   <div className="space-y-4 mb-8">
-                    <InputGroup label="Full Name" value={profile.name} onChange={e => setProfile({...profile, name: e.target.value})} error={errors.name} />
+                    <InputGroup label="Full Name" value={profile.name} disabled />
                     <div className="grid grid-cols-2 gap-4">
                       <InputGroup label="Admission No" value={profile.admissionNumber} disabled />
                       <InputGroup label="Department" value={profile.department} disabled />
@@ -599,7 +603,7 @@ const FirstYearRepresentativesPage = () => {
                       {profile.semester && <InputGroup label="Semester" value={profile.semester} disabled />}
                       <InputGroup label="Class (Optional)" value={profile.class} onChange={e => setProfile({...profile, class: e.target.value})} />
                     </div>
-                    <InputGroup label="Email" value={profile.email} onChange={e => setProfile({...profile, email: e.target.value})} error={errors.email} />
+                    <InputGroup label="Email" value={profile.email} disabled />
                     <InputGroup label="Phone" value={profile.phone} onChange={e => setProfile({...profile, phone: e.target.value})} error={errors.phone} />
                   </div>
 
@@ -622,7 +626,7 @@ const FirstYearRepresentativesPage = () => {
                     03 // Your Voice
                   </h3>
                   <p className="text-sm text-text-light mb-6">
-                    Answer the following 3 questions. Minimum 30 characters each.
+                    Answer “Why IEDC?” in at least 30 characters. The other two questions are optional.
                   </p>
                   
                   <div className="space-y-8 mb-8">
