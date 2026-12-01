@@ -119,7 +119,7 @@ const AboutPage = () => {
       <section className="py-32 bg-white">
         <div className="container mx-auto px-6">
           <div className="flex flex-col md:flex-row justify-between items-end mb-20 gap-8">
-            <h2 className="text-5xl md:text-6xl font-black text-text-dark tracking-tighter leading-[0.9]">
+            <h2 className="min-w-0 max-w-full text-[clamp(2rem,11vw,3rem)] md:text-6xl font-black text-text-dark tracking-tighter leading-[0.9] [overflow-wrap:anywhere]">
               OPERATING <br />
               <span className="text-gray-300">PRINCIPLES.</span>
             </h2>

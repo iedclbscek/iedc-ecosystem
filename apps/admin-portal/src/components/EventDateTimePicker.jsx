@@ -22,7 +22,7 @@ export default function EventDateTimePicker({ id, value, onChange, label, disabl
 
   function show() {
     const selected = valid ? parsed : new Date();
-    setDraft(value ? value.slice(0, 10) : '');
+    setDraft(valid ? dateKey(selected) : '');
     setHour(valid ? pad(parsed.getHours()) : '09');
     setMinute(valid ? pad(parsed.getMinutes()) : '00');
     setMonth(new Date(selected.getFullYear(), selected.getMonth(), 1));

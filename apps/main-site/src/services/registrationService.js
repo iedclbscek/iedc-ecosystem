@@ -30,7 +30,7 @@ export const uploadImages = async (formData) => {
     return response.data;
   } catch (error) {
     if (error.response) {
-      throw new Error(error.response.data.message || "Image upload failed");
+      throw new Error(error.response.data?.message || "Image upload failed");
     } else if (error.request) {
       throw new Error("No response from server. Please check your connection.");
     } else {
@@ -52,7 +52,7 @@ export const sendRegistrationOtp = async (email) => {
     return response.data;
   } catch (error) {
     if (error.response) {
-      const e = new Error(error.response.data.message || "Failed to send OTP");
+      const e = new Error(error.response.data?.message || "Failed to send OTP");
       e.status = error.response.status;
       e.data = error.response.data;
       throw e;
@@ -74,7 +74,7 @@ export const verifyRegistrationOtp = async ({ email, otp }) => {
   } catch (error) {
     if (error.response) {
       const e = new Error(
-        error.response.data.message || "Failed to verify OTP",
+        error.response.data?.message || "Failed to verify OTP",
       );
       e.status = error.response.status;
       e.data = error.response.data;
@@ -98,7 +98,7 @@ export const submitRegistration = async (registrationData) => {
   } catch (error) {
     if (error.response) {
       // Server responded with error status
-      const e = new Error(error.response.data.message || "Registration failed");
+      const e = new Error(error.response.data?.message || "Registration failed");
       e.status = error.response.status;
       e.data = error.response.data;
       throw e;

@@ -4,7 +4,7 @@ const API_URL = import.meta.env.VITE_API_URL || "";
 const BASE = `${API_URL}/api/first-year-representatives`;
 
 export const getFirstYearRepStatus = async () => {
-  const res = await axios.get(`${BASE}/status`);
+  const res = await axios.get(`${BASE}/status`, { timeout: 15000 });
   return res.data; // { isOpen: boolean }
 };
 

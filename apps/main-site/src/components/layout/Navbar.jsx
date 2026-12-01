@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu, X, ArrowRight, Terminal } from 'lucide-react';
 
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuButton = useRef(null);
   const location = useLocation();
 
   const navLinks = [
@@ -30,7 +31,11 @@ const Navbar = () => {
 
   useEffect(() => {
     if (!isMenuOpen) return;
-    const close = event => { if (event.key === 'Escape') setIsMenuOpen(false); };
+    const close = event => {
+      if (event.key !== 'Escape') return;
+      setIsMenuOpen(false);
+      menuButton.current?.focus();
+    };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [isMenuOpen]);
@@ -100,6 +105,7 @@ const Navbar = () => {
           {/* --- MOBILE MENU BUTTON --- */}
           <button
             type="button"
+            ref={menuButton}
             aria-label={isMenuOpen ? 'Close navigation' : 'Open navigation'}
             aria-expanded={isMenuOpen}
             aria-controls="mobile-navigation"
@@ -112,8 +118,10 @@ const Navbar = () => {
 
         {/* --- MOBILE MENU DROPDOWN --- */}
         <div id="mobile-navigation" inert={!isMenuOpen} aria-hidden={!isMenuOpen}
-          className={`md:hidden overflow-hidden transition-all duration-300 ease-in-out ${
-            isMenuOpen ? 'max-h-96 opacity-100 mt-4 border-t border-gray-100' : 'max-h-0 opacity-0'
+          className={`md:hidden transition-all duration-300 ease-in-out ${
+            isMenuOpen
+              ? 'max-h-[min(24rem,calc(100dvh-7rem))] overflow-y-auto overscroll-contain opacity-100 mt-4 border-t border-gray-100'
+              : 'max-h-0 overflow-hidden opacity-0'
           }`}
         >
           <div className="py-4 space-y-2">

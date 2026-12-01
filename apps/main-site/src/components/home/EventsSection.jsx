@@ -15,6 +15,7 @@ const EventsSection = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryNonce, setRetryNonce] = useState(0);
+  const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
   const scrollContainerRef = useRef(null);
 
   useEffect(() => {
@@ -28,10 +29,11 @@ const EventsSection = () => {
           params: { time: 'upcoming', limit: 5 },
           signal: controller.signal,
         });
-        const normalized = (data.events || []).map(normalizePublicEvent);
-        setUpcomingEvents(normalized);
+        if (controller.signal.aborted) return;
+        if (data?.success === false || !Array.isArray(data?.events)) throw new Error('Invalid events response');
+        setUpcomingEvents(data.events.map(normalizePublicEvent));
       } catch (requestError) {
-        if (isCancel(requestError)) return;
+        if (controller.signal.aborted || isCancel(requestError)) return;
         setError('Upcoming events could not be loaded.');
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -41,6 +43,23 @@ const EventsSection = () => {
     return () => controller.abort();
   }, [retryNonce]);
 
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    const update = () => {
+      const left = !loading && !error && container.scrollLeft > 1;
+      const right = !loading && !error && container.scrollLeft < container.scrollWidth - container.clientWidth - 1;
+      setScrollEdges((current) => current.left === left && current.right === right ? current : { left, right });
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    container.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      container.removeEventListener('scroll', update);
+    };
+  }, [upcomingEvents, loading, error]);
+
   const openEventDetail = (event) => {
     setSelectedEvent(event);
     setIsModalOpen(true);
@@ -49,7 +68,7 @@ const EventsSection = () => {
   const scroll = (direction) => {
     if (scrollContainerRef.current) {
       const { current } = scrollContainerRef;
-      const scrollAmount = 420; // Slightly wider for better breathing room
+      const scrollAmount = Math.min(420, current.clientWidth);
       if (direction === 'left') {
         current.scrollBy({ left: -scrollAmount, behavior: 'smooth' });
       } else {
@@ -68,7 +87,7 @@ const EventsSection = () => {
             <span className="text-accent font-mono font-bold tracking-widest text-sm uppercase mb-4 block">
               VENTURE_PIPELINE 
             </span>
-            <h2 className="text-5xl md:text-7xl font-black text-text-dark tracking-tighter leading-[0.9]">
+            <h2 className="text-4xl min-[400px]:text-5xl md:text-7xl font-black text-text-dark tracking-tighter leading-[0.9]">
               STARTUP <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-text-light to-text-light/20">
                 ECOSYSTEM.
@@ -85,14 +104,20 @@ const EventsSection = () => {
             
             <div className="flex gap-2">
               <button 
+                type="button"
+                aria-label="Scroll events left"
+                disabled={!scrollEdges.left}
                 onClick={() => scroll('left')}
-                className="w-12 h-12 border border-gray-300 flex items-center justify-center hover:bg-text-dark hover:text-white transition-colors"
+                className="w-12 h-12 border border-gray-300 flex items-center justify-center enabled:hover:bg-text-dark enabled:hover:text-white disabled:opacity-50 transition-colors"
               >
                 <FaChevronLeft />
               </button>
               <button 
+                type="button"
+                aria-label="Scroll events right"
+                disabled={!scrollEdges.right}
                 onClick={() => scroll('right')}
-                className="w-12 h-12 border border-text-dark bg-text-dark text-white flex items-center justify-center hover:bg-accent hover:border-accent transition-colors"
+                className="w-12 h-12 border border-text-dark bg-text-dark text-white flex items-center justify-center enabled:hover:bg-accent enabled:hover:border-accent disabled:opacity-50 transition-colors"
               >
                 <FaChevronRight />
               </button>
@@ -103,12 +128,13 @@ const EventsSection = () => {
         {/* The Timeline Scroll */}
         <div 
           ref={scrollContainerRef}
+          aria-busy={loading}
           className="flex gap-8 overflow-x-auto pb-12 snap-x snap-mandatory scrollbar-hide"
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
           {loading ? (
             Array.from({ length: 3 }, (_, index) => (
-              <div key={index} className="min-w-[350px] md:min-w-[400px] border border-gray-200 bg-white p-5 space-y-4" aria-hidden="true">
+              <div key={index} className="w-[min(350px,100%)] md:w-[400px] shrink-0 border border-gray-200 bg-white p-5 space-y-4" aria-hidden="true">
                 <div className="h-48 bg-gray-200 animate-pulse" />
                 <div className="h-4 w-24 bg-gray-200 animate-pulse" />
                 <div className="h-7 w-4/5 bg-gray-200 animate-pulse" />
@@ -120,13 +146,13 @@ const EventsSection = () => {
               <button type="button" onClick={() => setRetryNonce((value) => value + 1)} className="bg-text-dark text-white px-5 py-3 font-mono text-xs font-bold uppercase tracking-widest">Retry event feed</button>
             </div>
           ) : upcomingEvents.length === 0 ? (
-            <div className="w-full h-64 border-2 border-dashed border-gray-300 flex items-center justify-center text-gray-400 font-mono uppercase tracking-widest">
+            <div className="w-full min-h-64 border-2 border-dashed border-gray-300 flex items-center justify-center px-4 text-center text-gray-400 font-mono uppercase tracking-widest">
               [ NO_ACTIVE_OPPORTUNITIES ]
             </div>
           ) : (
             upcomingEvents.map((event, index) => (
               <EventCard 
-                key={event.title} 
+                key={event._id || event.id || event.title}
                 event={event} 
                 index={index} 
                 onClick={() => openEventDetail(event)} 
@@ -157,7 +183,7 @@ const EventCard = ({ event, index, onClick }) => {
       whileInView={{ opacity: 1, x: 0 }}
       viewport={{ once: true }}
       transition={{ delay: index * 0.1, duration: 0.5 }}
-      className="min-w-[350px] md:min-w-[400px] snap-start group cursor-pointer bg-white border border-gray-200 hover:border-text-dark transition-colors duration-300"
+      className="w-[min(350px,100%)] md:w-[400px] min-w-0 shrink-0 snap-start group cursor-pointer bg-white border border-gray-200 hover:border-text-dark transition-colors duration-300"
       onClick={onClick}
     >
       {/* Date Stamp & Status */}
@@ -166,7 +192,7 @@ const EventCard = ({ event, index, onClick }) => {
           <span className="block text-2xl font-black leading-none">{day}</span>
           <span className="block text-xs font-bold text-gray-400">{month}</span>
         </div>
-        <div className="flex-grow p-3 flex justify-between items-center bg-gray-50">
+        <div className="flex-grow min-w-0 p-3 flex flex-wrap gap-2 justify-between items-center bg-gray-50">
           <span className="font-mono text-xs font-bold text-accent tracking-wider">
              OPPORTUNITY_0{index + 1}
           </span>
@@ -201,21 +227,21 @@ const EventCard = ({ event, index, onClick }) => {
       <div className="p-6">
         <div className="mb-4">
            {/* Entrepreneurial Label */}
-           <span className="inline-block px-2 py-1 border border-gray-200 text-[10px] font-mono font-bold uppercase text-gray-400 mb-2">
+           <span className="inline-block max-w-full [overflow-wrap:anywhere] px-2 py-1 border border-gray-200 text-[10px] font-mono font-bold uppercase text-gray-400 mb-2">
               {event.category || "INCUBATION"}
            </span>
-           <h3 className="text-xl font-black text-text-dark leading-tight group-hover:text-accent transition-colors uppercase">
+           <h3 className="text-xl font-black text-text-dark leading-tight group-hover:text-accent transition-colors uppercase [overflow-wrap:anywhere]">
              {event.title}
            </h3>
         </div>
         
         <div className="flex items-center gap-2 text-text-light text-sm mb-6 font-medium">
-          <FaRocket className="text-accent text-xs" />
-          <span className="truncate">{event.location || "Incubation Center"}</span>
+          <FaRocket className="shrink-0 text-accent text-xs" />
+          <span className="min-w-0 truncate">{event.location || "Incubation Center"}</span>
         </div>
 
         {/* The Action Button */}
-        <button className="w-full py-4 bg-gray-50 text-text-dark font-black font-mono text-xs uppercase tracking-widest border-t border-gray-200 group-hover:bg-text-dark group-hover:text-white transition-all duration-300 flex justify-between px-6 items-center">
+        <button type="button" aria-label={`View event: ${event.title}`} className="w-full py-4 bg-gray-50 text-text-dark font-black font-mono text-xs uppercase tracking-widest border-t border-gray-200 group-hover:bg-text-dark group-hover:text-white transition-all duration-300 flex justify-between px-6 items-center">
           <span>View event</span>
           <FaArrowRight className="opacity-0 group-hover:opacity-100 -translate-x-2 group-hover:translate-x-0 transition-all" />
         </button>

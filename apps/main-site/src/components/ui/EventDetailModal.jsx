@@ -21,6 +21,8 @@ function EventDialog({ event: source, onClose }) {
   const event = normalizePublicEvent(source);
   const poster = useCloudinaryImage(event.image, 1280);
   const { registrationHref, externalHref, isOpen: canRegister, isPast } = publicEventRegistration(event);
+  const title = typeof event.title === 'string' && event.title.trim() ? event.title : 'Untitled event';
+  const speakers = Array.isArray(event.speakers) ? event.speakers.filter(speaker => typeof speaker === 'string' && speaker.trim()) : [];
   const status = event.status === 'cancelled' ? 'Cancelled' : isPast ? 'Past event' : 'Upcoming';
   const details = [
     [CalendarDays, 'Starts', event.date ? dateFormat.format(event.date) : 'To be announced'],
@@ -30,7 +32,7 @@ function EventDialog({ event: source, onClose }) {
   if (event.time && !event.startAt) details.push([Clock3, 'Time', event.time]);
   if (event.workspaceName || event.club?.name) details.push([Building2, 'Workspace', event.workspaceName || event.club.name]);
   if (event.mode) details.push([Monitor, 'Format', event.mode]);
-  if (event.speakers?.length) details.push([Users, 'Speakers', event.speakers.join(', ')]);
+  if (speakers.length) details.push([Users, 'Speakers', speakers.join(', ')]);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -59,11 +61,11 @@ function EventDialog({ event: source, onClose }) {
     </header>
     <div className="ev-preview-content public-event-scroll">
       {poster.src && <div className="ev-preview-banner public-event-poster">
-        <img {...poster} alt={event.title + ' poster'} referrerPolicy="no-referrer" />
+        <img {...poster} alt={title + ' poster'} referrerPolicy="no-referrer" />
       </div>}
       <div className="ev-preview-title-block">
         <div className="ev-preview-badges"><span className="ev-preview-status" data-status={event.status === 'cancelled' ? 'cancelled' : isPast ? 'completed' : event.status}>{status}</span><span>{event.category}</span></div>
-        <h2 id="public-event-title">{event.title}</h2>
+        <h2 id="public-event-title">{title}</h2>
         {event.shortDescription && <p>{event.shortDescription}</p>}
       </div>
       <dl className="ev-preview-details" aria-label="Event information">
@@ -84,7 +86,7 @@ function EventDialog({ event: source, onClose }) {
       {event.date && <p className="public-event-timezone">Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}.</p>}
     </div>
     <footer className="public-event-footer">
-      {event.id || event._id ? <Link className="public-event-details-link" to={'/events/' + (event.id || event._id)} onClick={onClose}>Full event details <ArrowUpRight size={15} aria-hidden="true" /></Link> : <span />}
+      {event.id || event._id ? <Link className="public-event-details-link" to={'/events/' + encodeURIComponent(event.id || event._id)} onClick={onClose}>Full event details <ArrowUpRight size={15} aria-hidden="true" /></Link> : <span />}
       {canRegister && registrationHref
         ? <a className="public-event-button" href={registrationHref} target="_blank" rel="noopener noreferrer">Register now <ArrowUpRight size={16} aria-hidden="true" /></a>
         : <button type="button" className="public-event-button secondary" onClick={onClose}>Back to events</button>}

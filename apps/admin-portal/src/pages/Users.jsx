@@ -55,8 +55,8 @@ function ClubMemberManager({ meData, forcedClubId }) {
   }, [clubs, meData]);
 
   const selectedClub = useMemo(() => {
-    const id = forcedClubId || clubId || myClubs[0]?._id;
-    return myClubs.find((c) => String(c?._id) === String(id)) || null;
+    const id = forcedClubId || clubId;
+    return (id ? myClubs.find(c => String(c._id) === String(id)) : myClubs[0]) || null;
   }, [clubId, forcedClubId, myClubs]);
 
   const selectedClubId = selectedClub?._id ? String(selectedClub._id) : '';
@@ -65,7 +65,7 @@ function ClubMemberManager({ meData, forcedClubId }) {
     const list = Array.isArray(selectedClub?.memberRegistrations)
       ? selectedClub.memberRegistrations
       : [];
-    return list.map((r) => String(r?._id)).filter(Boolean);
+    return list.map((r) => String(r?._id ?? '')).filter(Boolean);
   }, [selectedClub]);
 
   const { data: searchData, isFetching, isError: searchFailed, refetch: retrySearch } = useQuery({
@@ -79,9 +79,11 @@ function ClubMemberManager({ meData, forcedClubId }) {
 
   const updateMembersMutation = useMutation({
     mutationFn: updateClub,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clubs'] });
-      queryClient.invalidateQueries({ queryKey: ['me'] });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['clubs'] }),
+        queryClient.invalidateQueries({ queryKey: ['me'] }),
+      ]);
       toast.success('Members updated');
     },
     onError: (err) => {
@@ -110,10 +112,10 @@ function ClubMemberManager({ meData, forcedClubId }) {
     );
   }
 
-  if (myClubs.length === 0) {
+  if (!selectedClubId && (forcedClubId || myClubs.length === 0)) {
     return (
       <div className="op-card p-5 text-slate-500">
-        No clubs assigned to you.
+        {forcedClubId || clubId ? 'This club is no longer available.' : 'No clubs are available to manage.'}
       </div>
     );
   }
@@ -124,7 +126,7 @@ function ClubMemberManager({ meData, forcedClubId }) {
         <div className="op-header">
           <div>
             <h2 className="text-lg font-bold text-slate-900">Club members</h2>
-            <p className="text-sm text-slate-500">Search registrations to add or remove club members.</p>
+            {selectedClubId ? <p className="text-sm text-slate-500">Search registrations to add or remove club members.</p> : null}
           </div>
           {!forcedClubId ? (
             <label className="text-sm text-slate-600">
@@ -132,8 +134,9 @@ function ClubMemberManager({ meData, forcedClubId }) {
               <select
                 value={selectedClubId}
                 onChange={(e) => setClubId(e.target.value)}
-                className="ml-2"
+                className="ml-2 max-w-full"
               >
+                {!selectedClubId ? <option value="" disabled>Select a club</option> : null}
                 {myClubs.map((c) => (
                   <option key={c._id} value={c._id}>
                     {c.name}
@@ -142,11 +145,13 @@ function ClubMemberManager({ meData, forcedClubId }) {
               </select>
             </label>
           ) : (
-            <div className="text-sm text-slate-500 font-semibold">{selectedClub?.name || 'Club'}</div>
+            <div className="min-w-0 text-sm text-slate-500 font-semibold [overflow-wrap:anywhere]">{selectedClub?.name || 'Club'}</div>
           )}
         </div>
 
-        <div className="mt-6">
+        {!selectedClubId ? (
+          <p role="status" className="mt-6 text-sm text-slate-500">This club is no longer available.</p>
+        ) : <div className="mt-6">
           <div className="relative">
             <Search className="absolute left-4 top-3 text-slate-400" size={18} />
             <input
@@ -185,9 +190,10 @@ function ClubMemberManager({ meData, forcedClubId }) {
                         type="checkbox"
                         className="mt-1"
                         checked={checked}
+                        disabled={updateMembersMutation.isPending}
                         onChange={() => toggleMember(sid)}
                       />
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <div className="text-sm font-semibold text-slate-900">{name}</div>
                         {meta ? <div className="text-xs text-slate-500">{meta}</div> : null}
                       </div>
@@ -197,10 +203,10 @@ function ClubMemberManager({ meData, forcedClubId }) {
               </div>
             )}
           </div>
-        </div>
+        </div>}
       </div>
 
-      <div className="op-card p-5">
+      {selectedClubId ? <div className="op-card p-5">
         <div className="font-bold text-slate-900">Selected members</div>
         <div className="mt-3 flex flex-wrap gap-2">
           {(Array.isArray(selectedClub?.memberRegistrations)
@@ -214,11 +220,12 @@ function ClubMemberManager({ meData, forcedClubId }) {
                 key={rid}
                 type="button"
                 onClick={() => removeMember(rid)}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+                disabled={updateMembersMutation.isPending}
+                className="inline-flex min-w-0 max-w-full items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
                 title="Remove"
               >
-                {label}
-                <X size={14} />
+                <span className="text-left [overflow-wrap:anywhere]">{label}</span>
+                <X size={14} className="shrink-0" />
               </button>
             );
           })}
@@ -226,7 +233,7 @@ function ClubMemberManager({ meData, forcedClubId }) {
             <div className="text-sm text-slate-500">No members selected.</div>
           ) : null}
         </div>
-      </div>
+      </div> : null}
     </div>
   );
 }
@@ -401,7 +408,7 @@ function ClubPortalMemberManager({ meData, forcedClubId }) {
                   );
                   return (
                     <tr key={String(u?._id)} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="px-6 py-4 font-semibold text-slate-900 whitespace-nowrap">{u?.name || '—'}
+                      <td className="team-member-identity px-6 py-4 font-semibold text-slate-900">{u?.name || '—'}
                           <span className="block text-xs font-normal text-slate-500">{u?.email}</span>
                           <span className="block text-xs font-normal text-slate-500">{u?.membershipId}</span></td>
                       <td className="px-6 py-4 text-slate-600 whitespace-nowrap">
@@ -1236,7 +1243,8 @@ export default function Users() {
           ) : filteredClubLeadRows.length === 0 ? (
             <div className="p-6 text-slate-500">No club leads found.</div>
           ) : (
-            <div className="op-scroll">
+            <>
+              <div className="op-scroll">
               <table className="op-table">
                 <thead className="bg-slate-50 border-b border-slate-100">
                   <tr className="text-left text-slate-500">
@@ -1257,7 +1265,7 @@ export default function Users() {
 
                     return (
                       <tr key={userId} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-6 py-4 font-semibold text-slate-900 whitespace-nowrap">
+                        <td className="team-member-identity px-6 py-4 font-semibold text-slate-900">
                           {u?.name || '—'}
                           <span className="block text-xs font-normal text-slate-500">{u?.email}</span>
                           <span className="block text-xs font-normal text-slate-500">{u?.membershipId}</span>
@@ -1267,7 +1275,7 @@ export default function Users() {
                             {clubsLabel.slice(0, 6).map((name) => (
                               <span
                                 key={name}
-                                className="inline-flex items-center px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold"
+                                className="inline-flex max-w-48 items-center px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold [overflow-wrap:anywhere]"
                               >
                                 {name}
                               </span>
@@ -1349,14 +1357,15 @@ export default function Users() {
                   })}
                 </tbody>
               </table>
-              <div className="op-footer flex items-center justify-between gap-3">
+              </div>
+              <div className="op-footer flex flex-wrap items-center justify-between gap-3">
                 <span>Page {leadPage} of {leadPages}</span>
                 <div className="op-actions">
                   <button type="button" className="op-secondary" disabled={leadPage === 1} onClick={() => setListPage(leadPage - 1)}>Previous</button>
                   <button type="button" className="op-secondary" disabled={leadPage === leadPages} onClick={() => setListPage(leadPage + 1)}>Next</button>
                 </div>
               </div>
-            </div>
+            </>
           )}
         </div>
       ) : (
@@ -1372,7 +1381,8 @@ export default function Users() {
                   Back to Execom list
                 </button>
               </div>
-              <ExecomEntriesManager users={directoryUsers} canManageUsers={canManageUsers} />
+              <ExecomEntriesManager users={directoryUsers} usersLoading={directoryLoading} usersError={directoryError}
+                retryUsers={retryDirectory} canManageUsers={canManageUsers} />
             </div>
           ) : (
             <div className="op-card overflow-hidden min-w-0">
@@ -1383,12 +1393,12 @@ export default function Users() {
                 </div>
 
                 <div className="op-actions flex-wrap">
-                  <div className="relative">
+                  <div className="relative min-w-0 max-w-full">
                     <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
                     <input value={listSearch} onChange={(event) => {
                       setListSearch(event.target.value);
                       setListPage(1);
-                    }} aria-label="Search team members" placeholder="Search members" className="w-52 rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
+                    }} aria-label="Search team members" placeholder="Search members" className="w-52 max-w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
                   </div>
                   {activeCategory === 'execom' ? (
                     <button
@@ -1408,9 +1418,13 @@ export default function Users() {
               ) : usersError ? (
                 <FormAlert className="m-4">Could not load members. <button type="button" onClick={() => retryUsers()}>Try again</button></FormAlert>
               ) : tableUsers.length === 0 ? (
-                <div className="op-empty">{listSearch.trim() ? 'No members match your search.' : 'No team members yet.'}</div>
+                <div className="op-empty">
+                  {listPage > 1 ? 'No members on this page.' : listSearch.trim() ? 'No members match your search.' : 'No team members yet.'}
+                  {listPage > 1 && <button type="button" className="op-secondary mt-3" onClick={() => setListPage(Math.max(1, Math.min(listPage - 1, usersData?.totalPages || 1)))}>Previous page</button>}
+                </div>
               ) : (
-                <div className="op-scroll">
+                <>
+                  <div className="op-scroll">
                   <table className="op-table">
                     <thead className="bg-slate-50 border-b border-slate-100">
                       <tr className="text-left text-slate-500">
@@ -1424,7 +1438,7 @@ export default function Users() {
                     <tbody className="divide-y divide-slate-50">
                       {tableUsers.map((u) => (
                         <tr key={u?._id || u?.id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-6 py-4 font-semibold text-slate-900 whitespace-nowrap">
+                          <td className="team-member-identity px-6 py-4 font-semibold text-slate-900">
                             {u?.name || '—'}
                             <span className="block text-xs font-normal text-slate-500">{u.email}</span>
                             <span className="block text-xs font-normal text-slate-500">{u.membershipId}</span>
@@ -1476,14 +1490,15 @@ export default function Users() {
                       ))}
                     </tbody>
                   </table>
-                  <div className="op-footer flex items-center justify-between gap-3">
+                  </div>
+                  <div className="op-footer flex flex-wrap items-center justify-between gap-3">
                     <span>Page {usersData?.page || 1} of {usersData?.totalPages || 1}</span>
                     <div className="flex gap-2">
                       <button type="button" onClick={() => setListPage(Math.max(1, (usersData?.page || 1) - 1))} disabled={(usersData?.page || 1) <= 1} className="op-secondary">Previous</button>
                       <button type="button" onClick={() => setListPage(Math.min(usersData?.totalPages || 1, (usersData?.page || 1) + 1))} disabled={(usersData?.page || 1) >= (usersData?.totalPages || 1)} className="op-secondary">Next</button>
                     </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
           )}

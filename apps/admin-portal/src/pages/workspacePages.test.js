@@ -56,6 +56,7 @@ function renderWorkspace(t, Page) {
         .filter(query => query.state.status === 'pending')
         .map(query => client.fetchQuery(query.options)),
     ),
+    refetchRegistered: () => client.refetchQueries({ type: 'all' }, { throwOnError: true }),
   };
 }
 
@@ -103,6 +104,29 @@ test('dashboard requests the selected workspace and renders only the metrics it 
   assert.match(scoped, /href="\/events"/);
   assert.doesNotMatch(scoped, /Demo day|href="\/registrations"|href="\/first-year-reps/);
   assert.deepEqual(requests, [{ days: '30' }, { clubId: 'robotics', days: '30' }]);
+});
+
+test('dashboard handles empty activity and keeps loaded events when a refresh fails', async t => {
+  const { default: Dashboard } = await vite.ssrLoadModule('/src/pages/Dashboard.jsx');
+  const { render, fetchRegistered, refetchRegistered } = renderWorkspace(t, Dashboard);
+  let fail = false;
+  stubApi(t, async () => fail ? Response.json({}, { status: 503 }) : Response.json({
+    events: { published: 1 }, students: null, newStudents: null, pending: null,
+    upcoming: [{ _id: 'pending-date', title: 'Workshop awaiting a date' }],
+    activity: { start: '2026-11-01', end: '2026-11-03', previousTotal: 0, daily: [] },
+  }));
+
+  render();
+  await fetchRegistered();
+  assert.match(render(), /No daily activity is available/);
+  assert.match(render(), /Workshop awaiting a date/);
+  assert.match(render(), /Date unavailable/);
+
+  fail = true;
+  await assert.rejects(refetchRegistered());
+  const stale = render();
+  assert.match(stale, /Showing the last loaded results/);
+  assert.match(stale, /Workshop awaiting a date/);
 });
 
 test('settings reports the deployment API host and browser session capability', async t => {

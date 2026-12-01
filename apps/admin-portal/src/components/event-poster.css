@@ -85,7 +85,8 @@
   background: var(--poster-fill); box-shadow: 0 0 0 1px #96aaf3, 0 1px 3px #1b358336;
 }
 .poster-crop__body .op-alert { margin-top: 8px; }
-.poster-crop__footer { justify-content: flex-end; border-top: 1px solid var(--op-line); }
+.poster-crop__footer { flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid var(--op-line); }
+.poster-crop__body .op-alert { overflow-wrap: anywhere; }
 @media (max-width: 540px) {
   .poster-picker__attached { flex-wrap: wrap; }
   .poster-crop__header, .poster-crop__footer, .poster-crop__body { padding: 13px 14px; }

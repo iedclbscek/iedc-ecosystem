@@ -12,7 +12,8 @@
   background: #fff;
 }
 .event-editor-head {padding-block: 15px;}
-.event-editor-head .op-caption {margin-top: 2px;}
+.event-editor-head > div {min-width: 0;}
+.event-editor-head .op-caption {margin-top: 2px;overflow-wrap: anywhere;}
 .event-editor-scroll {
   min-height: 0;
   overflow: auto;
@@ -87,12 +88,12 @@
 .event-editor-extra-fields {padding: 14px;border-top: 1px solid var(--op-line);}
 .event-editor-coordinators {grid-column: 1 / -1;display: grid;gap: 8px;min-width: 0;}
 .event-coordinator-chips {display: flex;flex-wrap: wrap;gap: 6px;list-style: none;}
-.event-coordinator-chips li {display: inline-flex;align-items: center;gap: 7px;border-radius: 6px;padding: 3px 6px 3px 8px;background: var(--op-tint);color: #294bb5;font-size: 12px;}
-.event-coordinator-chips button {border-radius: 4px;padding: 3px;}
+.event-coordinator-chips li {display: inline-flex;align-items: center;gap: 7px;min-width: 0;max-width: 100%;overflow-wrap: anywhere;border-radius: 6px;padding: 3px 6px 3px 8px;background: var(--op-tint);color: #294bb5;font-size: 12px;}
+.event-coordinator-chips button {flex: none;border-radius: 4px;padding: 3px;}
 .event-coordinator-chips button:hover {background: #dce5ff;}
-.event-editor-alert {flex: none;margin: 0 20px 9px;}
-.event-editor-actions {justify-content: space-between;}
-.event-editor-actions > div {display: flex;gap: 7px;margin-left: auto;}
+.event-editor-alert {flex: none;max-height: 24dvh;overflow: auto;overflow-wrap: anywhere;margin: 0 20px 9px;}
+.event-editor-actions {flex-wrap: wrap;justify-content: space-between;}
+.event-editor-actions > div {display: flex;flex-wrap: wrap;justify-content: flex-end;gap: 7px;margin-left: auto;}
 @media (max-width: 700px) {
   .event-editor-sections {grid-template-columns: minmax(0, 1fr);padding: 15px;gap: 14px;}
   .event-editor-main, .event-editor-sidebar {gap: 12px;}

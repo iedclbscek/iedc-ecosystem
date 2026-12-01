@@ -16,3 +16,7 @@
 .nexus-edit-section>.nexus-container>h2{font-size:24px}.nexus-edit-canvas .nexus-page-sections{gap:24px;padding:24px}.nexus-edit-canvas .nexus-page-hero{padding:40px 36px}.nexus-edit-canvas .nexus-page h1{font-size:clamp(30px,4vw,54px)}
 @media(max-width:640px){.nexus-edit-canvas{border-radius:12px}.nexus-edit-canvas .nexus-page-sections{padding:12px;gap:16px}.nexus-edit-canvas .nexus-page-hero{padding:28px 20px}.nexus-edit-section{padding:8px}.nexus-edit-tools{flex-wrap:wrap;gap:4px}.nexus-edit-tools button{min-width:34px;min-height:34px}.nexus-edit-label{min-width:60px}.nexus-edit-actions{margin-left:auto}.nexus-edit-widget>.nexus-edit-tools{padding:6px}.nexus-edit-actions .nexus-edit-labeled{padding-inline:7px}.nexus-edit-empty{min-height:90px;font-size:11px}}
 @media(prefers-reduced-motion:reduce){.nexus-edit-frame{transition:none!important}}
+.nexus-edit-tools{flex-wrap:wrap}
+.nexus-edit-actions{min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end}
+.nexus-edit-empty:disabled{color:#65738d;background:#fff;opacity:.55}
+.nexus-canvas-note{margin:0;padding:0 24px 24px;color:#65738d;font-size:13px;line-height:1.6}

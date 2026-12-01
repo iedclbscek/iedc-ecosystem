@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNexusCatalogue, getNexusEvents, getNexusPage } from './nexusService.js';
+import { getNexusCatalogue, getNexusEvents, getNexusPage, getNexusTeam } from './nexusService.js';
 test('a detail withdrawal after catalogue load never restores a legacy page',async()=>{
  const original=globalThis.fetch;
  globalThis.fetch=async url=>String(url).endsWith('/nexus')?{ok:true,json:async()=>({pages:[],withdrawn:[]})}:{ok:false,status:404,json:async()=>({withdrawn:true,message:'Withdrawn'})};
@@ -68,4 +68,26 @@ test('a Nexus community requests only its own events and passes the cancellation
   });
 
   assert.deepEqual(await getNexusEvents('robotics & electronics', controller.signal), events);
+});
+
+test('a withdrawn page never falls back, even when also marked legacy', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ legacy: true, withdrawn: true }, { status: 404 }));
+  await assert.rejects(getNexusPage('gdg'), error => error.status === 404 && error.withdrawn);
+});
+
+test('missing or inconsistent Nexus responses fail visibly while empty feeds remain valid', async t => {
+  let body;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+
+  body = { slug: 'another-club', page: {} };
+  await assert.rejects(getNexusPage('gdg'), /could not load/i);
+  body = { slug: 'gdg', page: null };
+  await assert.rejects(getNexusPage('gdg'), /could not load/i);
+  body = {};
+  await assert.rejects(getNexusCatalogue(), /could not load/i);
+  await assert.rejects(getNexusEvents('club'), /could not load/i);
+  await assert.rejects(getNexusTeam('gdg'), /could not load/i);
+  body = { events: [], people: [] };
+  assert.deepEqual(await getNexusEvents('club'), []);
+  assert.deepEqual(await getNexusTeam('gdg'), []);
 });

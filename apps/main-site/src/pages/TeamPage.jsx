@@ -7,7 +7,7 @@ import {
   FaArrowLeft, FaSearch, FaLinkedinIn, FaGithub, FaTwitter,
   FaTimes,
 } from "react-icons/fa";
-import publicApi from "../services/publicApi.js";
+import { getTeamRoster, getTeamYears } from "../services/teamService.js";
 import ExecomProfilePage from "./ExecomProfilePage";
 import { PublicErrorState, TeamSkeleton } from "../components/ui/PublicPageState";
 import { useCloudinaryImage } from "../utils/cloudinaryImage";
@@ -15,22 +15,7 @@ import { useCloudinaryImage } from "../utils/cloudinaryImage";
 // ─────────────────────────────────────────────────────────────────────────────
 // TEAM PAGE
 // ─────────────────────────────────────────────────────────────────────────────
-const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000" : "");
-if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) throw new Error("VITE_API_URL is required in production");
-
-const formatMember = (member) => {
-  const rawName = member.user?.name || member.name || "Unknown";
-  return {
-    id: member.id || member._id,
-    name: String(rawName).toUpperCase(),
-    role: member.roleTitle || member.role || "Member",
-    image: member.imageUrl || member.user?.image || null,
-    membershipId: (member.user?.membershipId || "").toUpperCase(),
-    linkedin: member.linkedin || member.user?.linkedin || "",
-    github: member.github || member.user?.github || "",
-    twitter: member.twitter || member.user?.twitter || "",
-  };
-};
+const uppercaseNames = (members) => members.map((member) => ({ ...member, name: member.name.toUpperCase() }));
 
 const processMembers = (members, query) => {
   const q = query.toLowerCase().trim();
@@ -61,6 +46,8 @@ const TeamPage = () => {
   function changeYear(year) {
     setSearchQuery("");
     if (year === selectedYear) return;
+    setLoading(true);
+    setLoadError("");
     setSelectedYear(year);
     rosterStartRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }
@@ -79,22 +66,16 @@ const TeamPage = () => {
         setIsYearsLoading(true);
         setLoading(true);
         setLoadError("");
-        const { data } = await publicApi.get(`${API_BASE_URL}/api/public/execom/years`, {
-          params: { includeRoster: true },
-          signal: controller.signal,
-        });
-        let years = Array.isArray(data) ? data : data.years ?? data.data ?? [];
-        const sorted = years.map(String).sort((a, b) => b.localeCompare(a));
-        setAvailableYears(sorted);
-        if (sorted.length > 0) {
-          const initialYear = sorted[0];
-          const formatted = (data.roster || []).map(formatMember);
-          initialRosterYearRef.current = Array.isArray(data.roster) ? initialYear : null;
-          setSelectedYear(initialYear);
-          setRawData(formatted);
+        const { years, roster } = await getTeamYears(controller.signal);
+        if (controller.signal.aborted) return;
+        setAvailableYears(years);
+        const initialYear = years[0] ?? null;
+        initialRosterYearRef.current = roster === undefined ? null : initialYear;
+        setSelectedYear(initialYear);
+        setRawData(initialYear ? uppercaseNames(roster ?? []) : []);
+        if (!initialYear || roster !== undefined) {
           setLoading(false);
         }
-        else { const y = String(new Date().getFullYear()); setAvailableYears([y]); setSelectedYear(y); }
       } catch {
         if (controller.signal.aborted) return;
         setLoadError("We could not load the team roster. Check your connection and try again.");
@@ -118,18 +99,10 @@ const TeamPage = () => {
       try {
         setLoading(true);
         setLoadError("");
-        const { data } = await publicApi.get(`${API_BASE_URL}/api/public/execom`, {
-          params: { year: selectedYear },
-          signal: controller.signal,
-        });
-        const yearData =
-          (data.years || []).find((y) => y.year === selectedYear) ||
-          data.years?.[0] || { members: [] };
-
-        const formatted = (yearData.members || []).map(formatMember);
-        setRawData(formatted);
+        const roster = await getTeamRoster(selectedYear, controller.signal);
+        if (!controller.signal.aborted) setRawData(uppercaseNames(roster));
       } catch (err) {
-        if (isCancel(err)) return;
+        if (controller.signal.aborted || isCancel(err)) return;
         setLoadError("We could not load the selected team year. Please try again.");
         setRawData([]);
       } finally {
@@ -186,10 +159,10 @@ const TeamPage = () => {
 
       {/* ── STICKY CONTROLS ──────────────────────────────────────────────── */}
       <div ref={rosterStartRef} className="scroll-mt-20" />
-      <section className="sticky top-20 z-30 bg-[#F5F5F0]/95 backdrop-blur-md border-b border-gray-200 py-3 shadow-sm">
+      <section hidden={!isYearsLoading && !availableYears.length} className="sticky top-20 z-30 bg-[#F5F5F0]/95 backdrop-blur-md border-b border-gray-200 py-3 shadow-sm">
         <div className="container mx-auto px-6 flex flex-col sm:flex-row justify-between items-center gap-3">
           {/* Year pills */}
-          <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+          <div className="flex min-w-0 items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
             <span className="font-mono text-[10px] font-bold text-gray-400 mr-2 whitespace-nowrap uppercase tracking-widest">
               TEAM_YEAR:
             </span>
@@ -214,14 +187,15 @@ const TeamPage = () => {
             )}
           </div>
           {/* Search */}
-          <div className="relative w-full sm:w-64 group">
+          <div className="relative w-full sm:w-64 sm:shrink-0 group">
             <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs group-focus-within:text-accent transition-colors" />
             <input
               type="search" aria-label="Search team by name or role"
               placeholder="Search name or role..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white border border-gray-200 pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all placeholder:text-gray-300 font-mono"
+              disabled={!availableYears.length}
+              className="w-full bg-white border border-gray-200 pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all placeholder:text-gray-300 font-mono disabled:opacity-50"
             />
           </div>
         </div>
@@ -285,10 +259,10 @@ const TeamPage = () => {
               <div className="w-14 h-14 bg-gray-100 flex items-center justify-center mb-5 text-xl text-gray-300">
                 <FaSearch />
               </div>
-              <p className="text-gray-400 font-mono text-sm">
-                {rawData.length === 0
-                  ? `NO_ROSTER_FOR_${selectedYear}`
-                  : `NO_MATCH — "${searchQuery}"`}
+              <p role="status" className="max-w-full px-4 font-mono text-sm text-gray-400 [overflow-wrap:anywhere]">
+                {rawData.length > 0 ? `No matches for "${searchQuery.trim()}".`
+                  : selectedYear ? `No roster entries are published for ${selectedYear}.`
+                    : "No team rosters have been published yet."}
               </p>
               {rawData.length > 0 && (
                 <button
@@ -414,7 +388,7 @@ const EditorialCard = ({ member, onSelect, loading }) => {
             animate={{ width: hovered ? 52 : 20 }}
             transition={{ duration: 0.3 }}
           />
-          <h3 className="min-h-[2.5em] font-black text-white text-xs sm:text-base leading-tight [overflow-wrap:anywhere]">{member.name}</h3>
+          <h3 className="min-h-[2.5em] line-clamp-3 font-black text-white text-xs sm:text-base leading-tight [overflow-wrap:anywhere]">{member.name}</h3>
           <p className="font-mono text-white/55 text-[10px] uppercase tracking-widest mt-1 line-clamp-1">
             {member.role}
           </p>
@@ -434,7 +408,7 @@ const EditorialCard = ({ member, onSelect, loading }) => {
               .map(({ href, Icon, label }) => (
                 <a
                   key={label}
-                  href={href.startsWith("http") ? href : `https://${href}`}
+                  href={href}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={`${label} profile of ${member.name}`}
@@ -502,7 +476,7 @@ const MemberCard = ({ member, onSelect, loading }) => {
       href={`/team/${encodeURIComponent(member.id)}`}
       aria-label={`View profile of ${member.name}`} aria-haspopup="dialog"
       onClick={(event) => onSelect(event, member)}
-      className="group flex flex-col items-center text-center p-4 bg-white border border-gray-200 hover:border-accent/40 transition-all duration-200 cursor-pointer"
+      className="group flex min-w-0 flex-col items-center text-center p-4 bg-white border border-gray-200 hover:border-accent/40 transition-all duration-200 cursor-pointer"
     >
       <div className="relative w-16 h-16 mb-3 overflow-hidden rounded-full ring-2 ring-gray-100 group-hover:ring-accent/40 transition-all flex-shrink-0">
         {portrait.src ? (
@@ -518,10 +492,10 @@ const MemberCard = ({ member, onSelect, loading }) => {
           </div>
         )}
       </div>
-      <h4 className="font-bold text-xs text-text-dark leading-tight line-clamp-2 group-hover:text-accent transition-colors">
+      <h4 className="max-w-full font-bold text-xs text-text-dark leading-tight line-clamp-2 [overflow-wrap:anywhere] group-hover:text-accent transition-colors">
         {member.name}
       </h4>
-      <p className="text-[9px] font-mono text-gray-400 uppercase tracking-widest mt-1 line-clamp-1">
+      <p className="max-w-full text-[9px] font-mono text-gray-400 uppercase tracking-widest mt-1 line-clamp-1 [overflow-wrap:anywhere]">
         {member.role}
       </p>
     </Motion.a>

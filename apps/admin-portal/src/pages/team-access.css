@@ -8,6 +8,7 @@
 .member-access-form > .team-access-body {display:block;flex:1;}
 .member-access-fields {display:grid;gap:18px;min-width:0;margin:0;padding:0;border:0;}
 .member-access-identity {display:flex;align-items:center;gap:12px;min-width:0;padding-bottom:18px;border-bottom:1px solid var(--op-line);}
+.member-access-identity > div {min-width:0;overflow-wrap:anywhere;}
 .member-access-identity strong {font-size:15px;font-weight:650;}
 .member-access-identity p,.member-access-identity small {display:block;font-size:12px;color:var(--op-muted);overflow-wrap:anywhere;}
 .member-access-avatar {flex:none;display:grid;place-items:center;width:40px;height:40px;background:var(--op-tint);color:#315bfa;border-radius:11px;font-weight:650;}
@@ -35,4 +36,6 @@
 @media(forced-colors:active) {.team-access-dialog input[type="checkbox"] {appearance:auto;}.team-access-dialog input[type="checkbox"]::after {display:none;}}
 
 .team-permission-icons {display:flex;align-items:center;gap:4px;min-height:28px;white-space:nowrap;}
+.team-member-identity {min-width:10rem;max-width:18rem;white-space:normal;overflow-wrap:anywhere;}
+.team-access-body :is(strong,p,span) {overflow-wrap:anywhere;}
 .team-permission-icon {display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;border:1px solid var(--op-line);border-radius:7px;background:var(--op-tint);color:#4f64a0;}

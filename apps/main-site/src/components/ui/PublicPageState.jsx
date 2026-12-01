@@ -83,7 +83,7 @@ export const ProfileSkeleton = ({ compact = false }) => (
 
 export const PublicErrorState = ({ title, message, onRetry }) => (
   <div className="min-h-[55vh] flex items-center justify-center px-6" role="alert">
-    <div className="max-w-lg border border-red-200 bg-white p-10 text-center">
+    <div className="min-w-0 max-w-lg border border-red-200 bg-white p-6 sm:p-10 text-center [overflow-wrap:anywhere]">
       <p className="font-mono text-xs uppercase tracking-widest text-red-600 mb-3">Connection interrupted</p>
       <h2 className="text-3xl font-black uppercase tracking-tight text-text-dark mb-3">{title}</h2>
       <p className="text-text-light mb-7">{message}</p>

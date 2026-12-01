@@ -233,7 +233,7 @@ function SortableRow({ entry, onDelete, onEdit, onSendEmail, sendingEmailId, arr
   );
 }
 
-export default function ExecomEntriesManager({ users, canManageUsers }) {
+export default function ExecomEntriesManager({ users, usersLoading, usersError, retryUsers, canManageUsers }) {
   const queryClient = useQueryClient();
 
   const execomUsers = useMemo(
@@ -241,12 +241,13 @@ export default function ExecomEntriesManager({ users, canManageUsers }) {
     [users]
   );
 
-  const { data: yearsData, isLoading: yearsLoading } = useQuery({
+  const yearsQuery = useQuery({
     queryKey: ['websiteTeamYears', 'execom'],
     queryFn: () => fetchWebsiteTeamYears({ category: 'execom' }),
     enabled: canManageUsers,
     retry: false,
   });
+  const { data: yearsData, isLoading: yearsLoading } = yearsQuery;
 
   const years = useMemo(
     () => (Array.isArray(yearsData?.years) ? yearsData.years : []),
@@ -254,7 +255,7 @@ export default function ExecomEntriesManager({ users, canManageUsers }) {
   );
   const [year, setYear] = useState('');
   const [orderDraft, setOrderDraft] = useState(null);
-  const effectiveYear = years.includes(year) ? year : years[0] || '';
+  const effectiveYear = orderDraft?.year || (years.includes(year) ? year : years[0] || '');
 
   const entriesQuery = useQuery({
     queryKey: ['websiteTeamEntries', 'execom', effectiveYear],
@@ -314,15 +315,16 @@ export default function ExecomEntriesManager({ users, canManageUsers }) {
     },
   });
   const arranging = orderDraft !== null;
-  const displayEntries = orderDraft ?? sortedEntries;
+  const displayEntries = orderDraft?.entries ?? sortedEntries;
   const busy = reorderMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
   const sectionFor = entry => teamSection(entry.roleTitle, entry.userRef?.membershipId || entry.customMembershipId);
   function moveEntry(fromId, toId) {
     if (!orderDraft || busy || fromId === toId) return;
-    const from = orderDraft.findIndex(entry => String(entry._id) === fromId);
-    const to = orderDraft.findIndex(entry => String(entry._id) === toId);
-    if (from < 0 || to < 0 || sectionFor(orderDraft[from]) !== sectionFor(orderDraft[to])) return;
-    setOrderDraft(arrayMove(orderDraft, from, to));
+    const { entries } = orderDraft;
+    const from = entries.findIndex(entry => String(entry._id) === fromId);
+    const to = entries.findIndex(entry => String(entry._id) === toId);
+    if (from < 0 || to < 0 || sectionFor(entries[from]) !== sectionFor(entries[to])) return;
+    setOrderDraft({ ...orderDraft, entries: arrayMove(entries, from, to) });
   }
 
   const sendUpdateEmailMutation = useMutation({
@@ -379,6 +381,7 @@ export default function ExecomEntriesManager({ users, canManageUsers }) {
   const [newRoleTitle, setNewRoleTitle] = useState('');
   const [newVisible, setNewVisible] = useState(true);
   const [newYear, setNewYear] = useState('');
+  const selectedRosterUser = execomUsers.find(user => user._id === newUserId);
 
   const filteredExecomUsers = useMemo(() => {
     const q = normalize(newUserSearch);
@@ -432,7 +435,7 @@ export default function ExecomEntriesManager({ users, canManageUsers }) {
   function handleAdd(form) {
     const error = requiredMessage(form);
     if (error) { setFormError(error); return; }
-    if (newEntryType === 'user' && !newUserId) {
+    if (newEntryType === 'user' && !selectedRosterUser) {
       setFormError('Select the Execom member to add.');
       form.elements.namedItem('memberSearch')?.focus();
       return;
@@ -508,7 +511,7 @@ export default function ExecomEntriesManager({ users, canManageUsers }) {
       <div className="roster-toolbar">
         <div className="text-sm font-semibold text-slate-700">Year</div>
         <select
-          aria-label="Roster year" value={effectiveYear} disabled={arranging || busy}
+          aria-label="Roster year" value={effectiveYear} disabled={arranging || busy || !years.length}
           onChange={(e) => setYear(e.target.value)}
         >
           <option value="">Select year...</option>
@@ -518,32 +521,23 @@ export default function ExecomEntriesManager({ users, canManageUsers }) {
             </option>
           ))}
         </select>
-        {effectiveYear && sortedEntries.length > 0 && <div className="roster-toolbar-actions">
+        {effectiveYear && (arranging || sortedEntries.length > 0) && <div className="roster-toolbar-actions">
           {arranging ? <>
             <button className="op-secondary" type="button" disabled={busy} onClick={() => { setOrderDraft(null); reorderMutation.reset(); }}>Cancel</button>
             <button className="op-primary" type="button" disabled={busy} onClick={() => reorderMutation.mutate({
-              category: 'execom', year: effectiveYear, orderedIds: orderDraft.map(entry => String(entry._id)),
+              category: 'execom', year: orderDraft.year, orderedIds: orderDraft.entries.map(entry => String(entry._id)),
             })}>{busy ? 'Saving…' : 'Save order'}</button>
-          </> : <button className="op-secondary" type="button" disabled={busy} onClick={() => { reorderMutation.reset(); setOrderDraft(sortedEntries); }}>Arrange members</button>}
+          </> : <button className="op-secondary" type="button" disabled={busy} onClick={() => { reorderMutation.reset(); setOrderDraft({ year: effectiveYear, entries: sortedEntries }); }}>Arrange members</button>}
         </div>}
-        {yearsLoading ? (
-          <div className="inline-flex items-center gap-2 text-sm text-slate-500">
-            <Loader2 className="animate-spin" size={16} />
-            Loading years...
-          </div>
-        ) : null}
-        {!yearsLoading && years.length === 0 ? (
-          <div className="text-sm text-slate-500">
-            No years yet. Use "Add to year" to create the first year.
-          </div>
-        ) : null}
       </div>
 
       <div className="roster-content">
         {reorderMutation.isError && <FormAlert>{reorderMutation.error?.response?.data?.message || 'Could not save the order. Your arrangement is still here. Try again.'}</FormAlert>}
         {arranging && <p className="op-caption" role="status">Drag using the handle or use the arrows. Select Save order to update the main site.</p>}
-        {entriesQuery.isLoading ? <RowsSkeleton rows={4} columns={3} label="Loading website roster" />
-          : entriesQuery.isError ? <FormAlert>Could not load this roster. <button type="button" onClick={() => entriesQuery.refetch()}>Try again</button></FormAlert>
+        {yearsQuery.isError && <FormAlert>Could not load roster years. <button type="button" onClick={() => yearsQuery.refetch()}>Try again</button></FormAlert>}
+        {yearsLoading || entriesQuery.isLoading ? <RowsSkeleton rows={4} columns={3} label={yearsLoading ? 'Loading roster years' : 'Loading website roster'} />
+          : !effectiveYear ? (yearsQuery.isError ? null : <p className="op-empty">No roster years yet. Use “Add to year” to create the first year.</p>)
+          : entriesQuery.isError && !arranging ? <FormAlert>Could not load this roster. <button type="button" onClick={() => entriesQuery.refetch()}>Try again</button></FormAlert>
           : !displayEntries.length ? <p className="op-empty">No members for this year. Add a member to start the roster.</p>
           : <DndContext key={effectiveYear + String(arranging)} sensors={sensors} collisionDetection={closestCenter} onDragEnd={({ active, over }) => {
             if (over) moveEntry(String(active.id), String(over.id));
@@ -602,14 +596,16 @@ export default function ExecomEntriesManager({ users, canManageUsers }) {
           </div>
           {newEntryType === 'user' ? <>
             <ProfileField name="memberSearch" label="Find an Execom member" type="search" value={newUserSearch} onChange={setNewUserSearch} placeholder="Name, email or membership ID" />
-            <div className="roster-choices" role="radiogroup" aria-label="Execom members">
+            {usersLoading ? <RowsSkeleton rows={3} columns={2} compact label="Loading Execom members" />
+              : usersError ? <FormAlert>Could not load Execom members. <button type="button" onClick={() => retryUsers()}>Try again</button></FormAlert>
+              : <div className="roster-choices" role="radiogroup" aria-label="Execom members">
               {filteredExecomUsers.map(user => <label key={user._id} className="roster-choice">
                 <input type="radio" name="roster-user" value={user._id} checked={newUserId === user._id} onChange={() => { setNewUserId(user._id); setFormError(''); }} />
-                <span><strong>{user.name || user.membershipId}</strong><small>{[user.membershipId, user.email].filter(Boolean).join(' · ')}</small></span>
+                <span className="min-w-0 [overflow-wrap:anywhere]"><strong>{user.name || user.membershipId}</strong><small>{[user.membershipId, user.email].filter(Boolean).join(' · ')}</small></span>
               </label>)}
-              {!filteredExecomUsers.length && <p>No matching Execom members.</p>}
-            </div>
-            {newUserId && !filteredExecomUsers.some(user => user._id === newUserId) && <p className="op-caption">Selected member · {execomUsers.find(user => user._id === newUserId)?.name}</p>}
+              {!filteredExecomUsers.length && <p>{newUserSearch.trim() ? 'No matching Execom members.' : 'No Execom accounts yet. You can add a custom member instead.'}</p>}
+            </div>}
+            {selectedRosterUser && !filteredExecomUsers.includes(selectedRosterUser) && <p className="op-caption [overflow-wrap:anywhere]">Selected member · {selectedRosterUser.name || selectedRosterUser.membershipId}</p>}
           </> : <>
             <ProfileField label="Full name" required data-required-label="the member’s name" value={customName} onChange={setCustomName} />
             <div className="roster-field-grid">

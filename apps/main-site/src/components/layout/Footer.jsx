@@ -42,10 +42,10 @@ const Footer = () => {
               href="https://www.whatsapp.com/channel/0029VaAYL1D2f3EAIot5Yl2N"
               target="_blank"
               rel="noopener noreferrer"
-              className="relative max-w-md w-full inline-flex items-center justify-between bg-white/5 border border-white/10 rounded-full py-4 px-6 text-white hover:border-accent transition-colors"
+              className="relative max-w-md w-full inline-flex items-center justify-between gap-3 bg-white/5 border border-white/10 rounded-full py-4 px-6 text-white hover:border-accent transition-colors"
             >
-              <span className="text-white/80">Join our WhatsApp Channel</span>
-              <span className="w-12 h-12 bg-accent rounded-full flex items-center justify-center text-white hover:bg-white hover:text-accent transition-all duration-300">
+              <span className="min-w-0 text-white/80 [overflow-wrap:anywhere]">Join our WhatsApp Channel</span>
+              <span className="w-12 h-12 shrink-0 bg-accent rounded-full flex items-center justify-center text-white hover:bg-white hover:text-accent transition-all duration-300" aria-hidden="true">
                 <FaArrowRight />
               </span>
             </a>

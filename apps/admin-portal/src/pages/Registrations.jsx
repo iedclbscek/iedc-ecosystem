@@ -54,7 +54,7 @@ function MemberDialog({ member, memberType, action, onClose }) {
             <input name={field} type={field === 'email' ? 'email' : ['phone', 'whatsappNumber'].includes(field) ? 'tel' : 'text'}
               defaultValue={original(field)} required={['firstName', 'lastName', 'email', 'membershipId'].includes(field)} />
           </label>)}
-        </div> : <p className="p-5 text-sm">Permanently delete the registration for <strong>{member.firstName} {member.lastName}</strong>?</p>}
+        </div> : <p className="p-5 text-sm [overflow-wrap:anywhere]">Permanently delete the registration for <strong>{member.firstName} {member.lastName}</strong>?</p>}
         {mutation.isError && <FormAlert className="mx-5 mb-4">{mutation.error.response?.data?.message || 'Could not save this change. Check your connection and try again.'}</FormAlert>}
         <footer className="op-dialog-foot">
           <button type="button" className="op-secondary" disabled={mutation.isPending} onClick={onClose}>Cancel</button>
@@ -91,6 +91,7 @@ export default function Registrations() {
   const pageNumbers = Array.from({ length: Math.min(pageCount, 5) }, (_, i) => firstButton + i);
   const idLabel = memberType === 'student' ? 'Admission number' : 'Membership ID';
   const unitLabel = memberType === 'guest' ? 'Organization' : 'Department';
+  const searching = input.trim() !== search;
 
   return <section className="op-page">
     <header className="op-header">
@@ -105,28 +106,32 @@ export default function Registrations() {
     </div>
     <section className="op-card">
       <header className="op-card-head">
-        <div className="op-actions"><h2 className="first-letter:uppercase">{memberType} directory</h2>{query.data && <span className="op-count">{total.toLocaleString()}</span>}</div>
+        <div className="op-actions"><h2 className="first-letter:uppercase">{memberType} directory</h2>{query.data && !searching && <span className="op-count">{total.toLocaleString()}</span>}</div>
         <label className="op-search"><Search size={16} /><input type="search" aria-label="Search members" placeholder="Search members…" value={input} onChange={event => setInput(event.target.value)} /></label>
       </header>
-      <div className="op-scroll" aria-busy={query.isFetching}>
+      {query.isError && query.data && !searching && <FormAlert className="m-4">Could not refresh members. Showing the last loaded results. <button type="button" onClick={() => query.refetch()}>Try again</button></FormAlert>}
+      <div className="op-scroll" aria-busy={searching || query.isFetching}>
         <table className="op-table op-member-table">
           <thead><tr>{['No.', 'Member', idLabel, unitLabel, 'Status', 'Actions'].map(title => <th scope="col" key={title} className={title === 'Actions' ? 'text-right' : ''}>{title}</th>)}</tr></thead>
           <tbody>
-            {query.isPending ? <tr><td colSpan={6}><RowsSkeleton rows={7} columns={5} compact label="Loading members" /></td></tr>
-              : query.isError ? <tr><td colSpan={6}><FormAlert>Could not load members. <button type="button" onClick={() => query.refetch()}>Try again</button></FormAlert></td></tr>
-              : !members.length ? <tr><td colSpan={6}><div className="op-empty">{search ? 'No members match your search.' : 'No registrations in this category yet.'}</div></td></tr>
+            {searching || query.isPending ? <tr><td colSpan={6}><RowsSkeleton rows={7} columns={5} compact label={searching ? 'Searching members' : 'Loading members'} /></td></tr>
+              : query.isError && !query.data ? <tr><td colSpan={6}><FormAlert>Could not load members. <button type="button" onClick={() => query.refetch()}>Try again</button></FormAlert></td></tr>
+              : !members.length ? <tr><td colSpan={6}><div className="op-empty">
+                {page > 1 ? 'No members on this page.' : search ? 'No members match your search.' : 'No registrations in this category yet.'}
+                {page > 1 && <button type="button" className="op-secondary mt-3" onClick={() => setPage(Math.max(1, Math.min(page - 1, pageCount)))}>Previous page</button>}
+              </div></td></tr>
               : members.map((member, index) => {
-                const name = [member.firstName, member.lastName].filter(Boolean).join(' ');
+                const name = [member.firstName, member.lastName].filter(Boolean).join(' ') || 'Unnamed member';
                 return <tr key={member._id}>
                   <td className="member-ordinal text-slate-500">{(currentPage - 1) * pageSize + index + 1}</td>
                   <td className="member-identity"><div className="op-member-name">
                     <span className="op-initials" aria-hidden="true">{member.firstName?.[0]}{member.lastName?.[0]}</span>
-                    <div><strong>{name}</strong><span className="op-member-sub">{member.email}</span>
+                    <div className="min-w-0 [overflow-wrap:anywhere]"><strong>{name}</strong>{member.email && <span className="op-member-sub">{member.email}</span>}
                       {memberType === 'student' && member.membershipId && <span className="op-member-sub">{member.membershipId}</span>}
                     </div></div></td>
-                  <td className="member-attribute" data-label={idLabel}>{(memberType === 'student' ? member.admissionNo : member.membershipId) || '—'}</td>
-                  <td className="member-attribute" data-label={unitLabel}>{(memberType === 'guest' ? member.organization : member.department) || '—'}</td>
-                  <td className="member-state"><span className={`op-status capitalize ${member.status || ''}`}>{member.status || 'Unknown'}</span></td>
+                  <td className="member-attribute [overflow-wrap:anywhere]" data-label={idLabel}>{(memberType === 'student' ? member.admissionNo : member.membershipId) || '—'}</td>
+                  <td className="member-attribute [overflow-wrap:anywhere]" data-label={unitLabel}>{(memberType === 'guest' ? member.organization : member.department) || '—'}</td>
+                  <td className="member-state"><span className={`op-status max-w-full whitespace-normal capitalize [overflow-wrap:anywhere] ${member.status || ''}`}>{member.status || 'Unknown'}</span></td>
                   <td className="member-actions"><div className="flex justify-end gap-1">
                     <button className="op-icon" title="Edit member" aria-label={`Edit member ${name}`} onClick={() => setDialog({ member, action: 'edit' })}><Pencil size={14} /></button>
                     <button className="op-icon danger" title="Delete member" aria-label={`Delete member ${name}`} onClick={() => setDialog({ member, action: 'delete' })}><Trash2 size={14} /></button>
@@ -136,7 +141,7 @@ export default function Registrations() {
           </tbody>
         </table>
       </div>
-      {query.data && total > 0 && <footer className="op-footer">
+      {query.data && members.length > 0 && !searching && <footer className="op-footer">
         <span>Page {currentPage} of {pageCount}</span>
         <nav className="op-pager" aria-label="Member pages">
           <button className="op-icon" aria-label="Previous page" disabled={currentPage <= 1 || query.isPlaceholderData} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={15} /></button>

@@ -15,10 +15,13 @@
 .is-selected .mail-file {background:#dce6ff;color:#315bfa;}
 .mail-list .op-icon {width:28px;min-height:28px;background:transparent;border-color:transparent;}
 .mail-dialog-fields {padding:20px;display:grid;gap:14px;min-width:0;}
+.mail-dialog-fields .op-field {min-width:0;overflow-wrap:anywhere;}
+.mail-dialog-fields ul[aria-label="Undelivered addresses"] {overflow-wrap:anywhere;}
 .mail-options {display:flex;flex-wrap:wrap;gap:10px;}
 .mail-options label {display:flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid var(--op-line);border-radius:9px;font-size:13px;cursor:pointer;}
 .mail-options label:has(input:checked) {border-color:#b9c9fd;background:var(--op-tint);color:#2449c4;}
 .mail-options input {accent-color:var(--op-blue);}
+.mail-upload {min-width:0;max-width:100%;}
 .mail-upload::file-selector-button {margin-right:10px;border:0;padding:5px 8px;border-radius:6px;background:var(--op-tint);color:#2446b3;font-weight:600;cursor:pointer;}
 .mail-data {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0;}
 .mail-data legend {margin-bottom:8px;color:#253045;font-size:13px;font-weight:600;}

@@ -19,9 +19,10 @@ const CommunitiesPage = () => {
   const { communities, loading, error, retry } = useNexusCatalogue();
 
   // Filter logic
+  const query = searchQuery.trim().toLowerCase();
   const filteredCommunities = communities.filter(c =>
-    String(c.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-    String(c.description || '').toLowerCase().includes(searchQuery.toLowerCase())
+    String(c.name || '').toLowerCase().includes(query) ||
+    String(c.description || '').toLowerCase().includes(query)
   );
 
   // Stagger animation
@@ -83,7 +84,7 @@ const CommunitiesPage = () => {
         <div className="container mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
 
           {/* Status Indicators */}
-          <div className="flex items-center gap-6 text-xs font-mono font-bold uppercase text-gray-500 w-full md:w-auto">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-mono font-bold uppercase text-gray-500 w-full md:w-auto">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
               System_Online
@@ -99,6 +100,7 @@ const CommunitiesPage = () => {
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-accent transition-colors" />
             <input
               type="text"
+              aria-label="Search Nexus communities"
               placeholder="Search protocols (e.g. AI, Web, IoT)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -128,18 +130,19 @@ const CommunitiesPage = () => {
               ))}
             </Motion.div>
           ) : (
-            <div className="flex flex-col items-center justify-center py-20 border-2 border-dashed border-gray-300 text-center">
+            <div className="flex flex-col items-center justify-center px-4 py-20 border-2 border-dashed border-gray-300 text-center">
               <Terminal className="text-4xl text-gray-300 mb-4 w-12 h-12" />
-              <h3 className="text-xl font-bold text-text-dark uppercase mb-2">Signal Lost</h3>
-              <p className="text-gray-400 font-mono text-sm">
-                No clusters found matching query "{searchQuery}"
+              <h3 className="text-xl font-bold text-text-dark uppercase mb-2">{communities.length ? 'Signal Lost' : 'No communities published'}</h3>
+              <p className="text-gray-400 font-mono text-sm [overflow-wrap:anywhere]" role="status">
+                {communities.length ? <>No clusters found matching query "{searchQuery.trim()}"</> : 'Published communities will appear here.'}
               </p>
-              <button
+              {communities.length > 0 && <button
+                type="button"
                 onClick={() => setSearchQuery("")}
                 className="mt-6 text-accent font-bold hover:underline"
               >
                 Reset_Parameters
-              </button>
+              </button>}
             </div>
           )}
         </div>
@@ -158,7 +161,7 @@ const NexusCard = ({ community, index }) => {
         hidden: { opacity: 0, y: 20 },
         show: { opacity: 1, y: 0 }
       }}
-      className="group relative h-full"
+      className="group relative min-w-0 h-full"
     >
       <Link to={community.path} className="block h-full">
         <div className="bg-white border-2 border-gray-200 h-full flex flex-col p-6 transition-all duration-300 hover:border-text-dark hover:shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-1">
@@ -184,16 +187,16 @@ const NexusCard = ({ community, index }) => {
 
           {/* 2. Content Body */}
           <div className="flex-grow">
-            <h3 className="text-2xl font-black text-text-dark uppercase mb-3 leading-tight group-hover:text-accent transition-colors">
+            <h3 className="text-2xl font-black text-text-dark uppercase mb-3 leading-tight group-hover:text-accent transition-colors [overflow-wrap:anywhere]">
               {community.name}
             </h3>
-            <p className="text-text-light text-sm leading-relaxed mb-6">
+            <p className="text-text-light text-sm leading-relaxed mb-6 [overflow-wrap:anywhere]">
               {community.description}
             </p>
           </div>
 
           {/* 3. Action Footer */}
-          <div className="mt-auto pt-4 flex justify-between items-center border-t border-gray-100 group-hover:border-gray-200 transition-colors">
+          <div className="mt-auto pt-4 flex flex-wrap gap-2 justify-between items-center border-t border-gray-100 group-hover:border-gray-200 transition-colors">
             <div className="flex items-center gap-2">
               <Terminal className="w-3 h-3 text-gray-400" />
               <span className="font-mono text-[10px] font-bold text-gray-500 uppercase group-hover:text-text-dark">

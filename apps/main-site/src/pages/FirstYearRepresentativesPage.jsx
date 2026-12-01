@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { motion as Motion, useReducedMotion } from 'framer-motion';
 import { FaArrowRight, FaArrowLeft, FaCheckCircle, FaSpinner, FaPaperPlane, FaLock } from 'react-icons/fa';
 import toast from 'react-hot-toast';
@@ -11,35 +11,45 @@ import {
 } from '../services/firstYearRepService';
 
 // --- Shared Inputs (Same as Registration) ---
-const InputGroup = ({ label, name, value, onChange, placeholder, error, disabled, uppercase }) => (
-  <div className="mb-4">
-    <label className="block text-xs font-bold text-gray-500 uppercase mb-2">{label}</label>
-    <input
-      type="text"
-      name={name}
-      value={value}
-      onChange={onChange}
-      disabled={disabled}
-      className={`w-full bg-gray-50 border ${error ? 'border-red-500' : 'border-gray-200'} p-3 text-sm focus:border-accent focus:bg-white transition-all outline-none font-mono ${disabled ? 'opacity-60 cursor-not-allowed' : ''} ${uppercase ? 'uppercase' : ''}`}
-      placeholder={placeholder}
-    />
-    {error && <p className="text-red-500 text-xs mt-1 font-mono">{error}</p>}
-  </div>
-);
+const InputGroup = ({ label, name, value, onChange, placeholder, error, disabled, uppercase }) => {
+  const id = useId();
+  return (
+    <div className="mb-4">
+      <label htmlFor={id} className="block text-xs font-bold text-gray-500 uppercase mb-2">{label}</label>
+      <input
+        type="text"
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? id + "-error" : undefined}
+        name={name}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        className={`w-full bg-gray-50 border ${error ? 'border-red-500' : 'border-gray-200'} p-3 text-sm focus:border-accent focus:bg-white transition-all outline-none font-mono ${disabled ? 'opacity-60 cursor-not-allowed' : ''} ${uppercase ? 'uppercase' : ''}`}
+        placeholder={placeholder}
+      />
+      {error && <p id={id + "-error"} className="text-red-500 text-xs mt-1 font-mono break-words">{error}</p>}
+    </div>
+  );
+};
 
 const TextareaGroup = ({ label, description, value, onChange, placeholder, error, maxLength }) => {
   const shouldReduceMotion = useReducedMotion();
+  const id = useId();
   return (
     <Motion.div
       className="mb-4"
       animate={error && !shouldReduceMotion ? { x: [-5, 5, -5, 5, 0] } : {}}
       transition={{ duration: 0.3 }}
     >
-      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{label}</label>
+      <label htmlFor={id} className="block text-xs font-bold text-gray-500 uppercase mb-1">{label}</label>
       {description && (
         <p className="text-sm text-text-light mb-2">{description}</p>
       )}
       <textarea
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? id + "-error" : undefined}
         rows="6"
         value={value}
         onChange={onChange}
@@ -47,13 +57,13 @@ const TextareaGroup = ({ label, description, value, onChange, placeholder, error
         className={`w-full bg-gray-50 border ${error ? 'border-red-500' : 'border-gray-200'} p-3 text-sm focus:border-accent focus:bg-white transition-all outline-none resize-none font-mono`}
         placeholder={placeholder || "Your answer..."}
       ></textarea>
-      <div className="flex justify-between items-center mt-1">
+      <div className="flex justify-between items-center gap-2 mt-1">
         {error ? (
-          <p className="text-red-500 text-xs font-mono">{error}</p>
+          <p id={id + "-error"} className="text-red-500 text-xs font-mono break-words">{error}</p>
         ) : (
           <div></div>
         )}
-        <p className="text-gray-400 text-xs font-mono">
+        <p className="text-gray-400 text-xs font-mono shrink-0">
           {value.length} / {maxLength}
         </p>
       </div>
@@ -61,41 +71,48 @@ const TextareaGroup = ({ label, description, value, onChange, placeholder, error
   );
 };
 
+const EMPTY_PROFILE = {
+  name: '', admissionNumber: '', department: '', semester: '', class: '', email: '', phone: '',
+};
+const EMPTY_ANSWERS = { motivation: '', teamworkInitiative: '', representativeIdea: '' };
+
+function readDraft() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('fyr_application_draft'));
+    if (!saved || ![1, 2, 3, 4].includes(saved.currentStep) ||
+        (saved.currentStep > 1 && (typeof saved.otpToken !== 'string' || !saved.otpToken))) return null;
+    const readFields = (defaults, values) => Object.fromEntries(
+      Object.entries(defaults).map(([key, fallback]) => [key, typeof values?.[key] === 'string' ? values[key] : fallback])
+    );
+    return {
+      ...saved,
+      profile: readFields(EMPTY_PROFILE, saved.profile),
+      answers: readFields(EMPTY_ANSWERS, saved.answers),
+    };
+  } catch {
+    return null;
+  }
+}
+
 const FirstYearRepresentativesPage = () => {
-  // Application State
-  const [currentStep, setCurrentStep] = useState(1);
-  const [membershipId, setMembershipId] = useState('');
-  const [email, setEmail] = useState('');
+  const [draft] = useState(readDraft);
+  const [currentStep, setCurrentStep] = useState(draft?.currentStep || 1);
+  const [membershipId, setMembershipId] = useState(typeof draft?.membershipId === 'string' ? draft.membershipId : '');
+  const [email, setEmail] = useState(typeof draft?.email === 'string' ? draft.email : '');
   const [otp, setOtp] = useState('');
   const [showOtp, setShowOtp] = useState(false);
-  
-  const [profile, setProfile] = useState({
-    name: '',
-    admissionNumber: '',
-    department: '',
-    semester: '',
-    class: '',
-    email: '',
-    phone: ''
-  });
+  const [profile, setProfile] = useState(draft?.profile || EMPTY_PROFILE);
+  const [answers, setAnswers] = useState(draft?.answers || EMPTY_ANSWERS);
+  const [otpToken, setOtpToken] = useState(typeof draft?.otpToken === 'string' ? draft.otpToken : '');
 
-  const [answers, setAnswers] = useState({
-    motivation: '',
-    teamworkInitiative: '',
-    representativeIdea: ''
-  });
-
-  const [otpToken, setOtpToken] = useState('');
-  
   // UI States
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
 
   // Status State
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(null);
   const [isStatusLoading, setIsStatusLoading] = useState(true);
-  const [statusError, setStatusError] = useState('');
   const [statusRetryNonce, setStatusRetryNonce] = useState(0);
 
   // Animation settings
@@ -121,60 +138,37 @@ const FirstYearRepresentativesPage = () => {
 
   // Scroll Timeline Setup
 
-  // Fetch Application Open/Closed Status
   useEffect(() => {
-    const fetchStatus = async () => {
-      try {
-        setStatusError('');
-        const data = await getFirstYearRepStatus();
-        if (data && typeof data.isOpen === 'boolean') {
-          setIsOpen(data.isOpen);
-        }
-      } catch (e) {
-        console.error("Failed to fetch application status:", e);
-        setStatusError('We could not confirm whether applications are open.');
-      } finally {
-        setIsStatusLoading(false);
-      }
-    };
-    fetchStatus();
+    let active = true;
+    getFirstYearRepStatus()
+      .then(({ isOpen: open } = {}) => { if (active) setIsOpen(typeof open === 'boolean' ? open : null); })
+      .catch(() => { if (active) setIsOpen(null); })
+      .finally(() => { if (active) setIsStatusLoading(false); });
+    return () => { active = false; };
   }, [statusRetryNonce]);
 
-  // Initialize from sessionStorage
   useEffect(() => {
-    const saved = sessionStorage.getItem('fyr_application_draft');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (parsed.currentStep) setCurrentStep(parsed.currentStep);
-        if (parsed.profile) setProfile(parsed.profile);
-        if (parsed.answers) setAnswers(parsed.answers);
-        if (parsed.otpToken) setOtpToken(parsed.otpToken);
-      } catch {
-        sessionStorage.removeItem('fyr_application_draft');
-      }
+    try {
+      if (currentStep === 5) sessionStorage.removeItem('fyr_application_draft');
+      else sessionStorage.setItem('fyr_application_draft', JSON.stringify({
+        currentStep, membershipId, email, profile, answers, otpToken,
+      }));
+    } catch {
+      // The form remains usable when session storage is unavailable.
     }
-  }, []);
-
-  // Save to sessionStorage
-  useEffect(() => {
-    sessionStorage.setItem('fyr_application_draft', JSON.stringify({
-      currentStep,
-      profile,
-      answers,
-      otpToken
-    }));
-  }, [currentStep, profile, answers, otpToken]);
+  }, [currentStep, membershipId, email, profile, answers, otpToken]);
 
   // --- Handlers ---
   const handleRequestVerification = async (e) => {
     e.preventDefault();
+    if (isVerifying) return;
     if (!membershipId.trim() || !email.trim()) {
       return toast.error('Membership ID and Email are required');
     }
     setIsVerifying(true);
     try {
       await requestVerification(membershipId, email);
+      setOtp('');
       setShowOtp(true);
       toast.success('Verification code sent to email');
     } catch (err) {
@@ -186,10 +180,14 @@ const FirstYearRepresentativesPage = () => {
 
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
+    if (isVerifying) return;
     if (!otp.trim()) return toast.error('OTP is required');
     setIsVerifying(true);
     try {
       const data = await verifyOtp(membershipId, email, otp);
+      if (typeof data?.otpToken !== 'string' || !data.otpToken || !data.profile) {
+        throw new Error('We could not confirm your verification. Please try again.');
+      }
       setOtpToken(data.otpToken);
       setProfile(data.profile);
       setCurrentStep(2);
@@ -237,7 +235,6 @@ const FirstYearRepresentativesPage = () => {
     try {
       await submitApplication(otpToken, profile, answers);
       setCurrentStep(5); // Success step
-      sessionStorage.removeItem('fyr_application_draft');
     } catch (err) {
       if (err.response?.status === 401) {
         setOtpToken('');
@@ -263,7 +260,7 @@ const FirstYearRepresentativesPage = () => {
             const isActive = currentStep === stepNumber;
             const isPast = currentStep > stepNumber;
             return (
-              <div key={label} className="flex flex-col items-center bg-white px-2 relative z-10">
+              <div key={label} className="flex flex-col items-center bg-white px-0.5 sm:px-2 relative z-10">
                 <div className="relative flex justify-center items-center w-3 h-3 mb-2">
                   <div className={`absolute w-3 h-3 rounded-full border-2 transition-colors ${
                     isPast ? 'border-text-dark bg-text-dark' : 'border-gray-200 bg-white'
@@ -318,7 +315,7 @@ const FirstYearRepresentativesPage = () => {
             <Motion.div variants={fadeUpVariant} className="inline-block px-3 py-1 border border-accent text-accent font-mono text-xs font-bold tracking-widest">
               IEDC // 2026
             </Motion.div>
-            {!isOpen && (
+            {isOpen === false && (
               <Motion.div variants={fadeUpVariant} className="inline-flex items-center gap-2 px-3 py-1 bg-red-500/10 border border-red-500/30 text-red-400 font-mono text-xs font-bold tracking-widest uppercase">
                 <span className="w-2 h-2 rounded-full bg-red-500"></span>
                 Applications Closed
@@ -327,7 +324,7 @@ const FirstYearRepresentativesPage = () => {
           </div>
           
           {/* Line by line reveal */}
-          <div className="text-4xl md:text-6xl font-black uppercase tracking-tighter leading-[0.9] mb-6 overflow-hidden">
+          <div className="text-[clamp(1.625rem,8vw,2.25rem)] sm:text-4xl md:text-6xl font-black uppercase tracking-tighter leading-[0.9] mb-6">
             <Motion.div variants={fadeUpVariant}>CALL FOR</Motion.div>
             <Motion.div variants={fadeUpVariant} className="text-accent">FIRST-YEAR</Motion.div>
             <Motion.div variants={fadeUpVariant}>REPRESENTATIVES</Motion.div>
@@ -342,14 +339,14 @@ const FirstYearRepresentativesPage = () => {
             <Motion.button
               whileHover={shouldReduceMotion ? {} : { scale: 1.02, y: -2 }}
               whileTap={shouldReduceMotion ? {} : { scale: 0.96 }}
-              onClick={() => document.getElementById('application-flow').scrollIntoView({ behavior: 'smooth' })} 
+              onClick={() => document.getElementById('application-flow').scrollIntoView({ behavior: shouldReduceMotion ? 'auto' : 'smooth' })}
               className={`px-8 py-4 ${
                 isOpen 
                   ? "bg-accent text-white hover:bg-white hover:text-accent shadow-[0_0_15px_rgba(34,197,94,0.15)] hover:shadow-[0_0_20px_rgba(34,197,94,0.3)]" 
                   : "bg-gray-800 text-gray-200 hover:bg-gray-700"
               } font-mono text-xs font-bold uppercase tracking-widest transition-colors flex items-center gap-3`}
             >
-              {isOpen ? "Apply Now" : "Application Status"} <FaArrowRight />
+              {isOpen === true ? "Apply Now" : "Application Status"} <FaArrowRight />
             </Motion.button>
           </Motion.div>
           <Motion.div variants={fadeUpVariant} className="mt-12 font-mono text-xs font-bold tracking-widest text-gray-500 uppercase">
@@ -454,10 +451,10 @@ const FirstYearRepresentativesPage = () => {
               <div className="h-4 w-full bg-gray-100 animate-pulse mb-2" />
               <div className="h-4 w-2/3 bg-gray-100 animate-pulse" />
             </div>
-          ) : statusError ? (
+          ) : isOpen === null ? (
             <div className="bg-white p-8 md:p-12 border border-red-200 shadow-sm text-center" role="alert">
               <h3 className="text-2xl font-black uppercase tracking-tighter text-text-dark mb-3">Status unavailable</h3>
-              <p className="text-text-light mb-6">{statusError}</p>
+              <p className="text-text-light mb-6">We could not confirm whether applications are open.</p>
               <button type="button" onClick={() => { setIsStatusLoading(true); setStatusRetryNonce((value) => value + 1); }} className="bg-text-dark text-white px-5 py-3 font-mono text-xs font-bold uppercase tracking-widest">Retry status check</button>
             </div>
           ) : !isOpen ? (
@@ -493,7 +490,7 @@ const FirstYearRepresentativesPage = () => {
             <>
               {currentStep < 5 && renderStepIndicator()}
 
-              <div className="bg-white p-6 md:p-10 border border-gray-200 shadow-sm min-h-[400px] overflow-hidden">
+              <div className="bg-white p-4 sm:p-6 md:p-10 border border-gray-200 shadow-sm min-h-[400px] overflow-hidden">
                   
                   {/* STEP 1: VERIFY */}
                   {currentStep === 1 && (
@@ -515,7 +512,7 @@ const FirstYearRepresentativesPage = () => {
                       <InputGroup 
                         label="IEDC Membership ID" 
                         name="membershipId" 
-                        value={membershipId} 
+                        value={membershipId} disabled={isVerifying}
                         onChange={e => setMembershipId(e.target.value)} 
                         placeholder="IEDC26IT001" 
                         uppercase
@@ -523,7 +520,7 @@ const FirstYearRepresentativesPage = () => {
                       <InputGroup 
                         label="Registered Email" 
                         name="email" 
-                        value={email} 
+                        value={email} disabled={isVerifying}
                         onChange={e => setEmail(e.target.value)} 
                         placeholder="student@email.com" 
                       />
@@ -557,19 +554,23 @@ const FirstYearRepresentativesPage = () => {
                         <FaCheckCircle className="text-green-500 mt-1 flex-shrink-0" />
                         <div>
                           <p className="text-sm font-bold text-green-800">Verification Sent</p>
-                          <p className="text-xs text-green-700 mt-1">An OTP has been sent to {email}.</p>
+                          <p className="text-xs text-green-700 mt-1 wrap-anywhere">An OTP has been sent to {email}.</p>
                         </div>
                       </div>
                       <InputGroup 
                         label="6-Digit OTP" 
                         name="otp" 
-                        value={otp} 
+                        value={otp} disabled={isVerifying}
                         onChange={e => setOtp(e.target.value)} 
                         placeholder="XXXXXX" 
                       />
                       <button type="submit" disabled={isVerifying} className="w-full py-4 bg-accent text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-text-dark transition-colors disabled:opacity-50 flex justify-center items-center gap-2">
                         {isVerifying ? <FaSpinner className="animate-spin" /> : 'Confirm OTP'} <FaArrowRight />
                       </button>
+                      <div className="flex flex-wrap justify-between gap-4 text-xs font-bold">
+                        <button type="button" onClick={handleRequestVerification} disabled={isVerifying} className="text-accent disabled:opacity-50">Request a new code</button>
+                        <button type="button" onClick={() => { setShowOtp(false); setOtp(''); }} disabled={isVerifying} className="text-text-light disabled:opacity-50">Change membership details</button>
+                      </div>
                     </form>
                   )}
                 </Motion.div>
@@ -683,30 +684,30 @@ const FirstYearRepresentativesPage = () => {
                   >
                     <Motion.div variants={fadeUpVariant} className="p-4 bg-gray-50 border border-gray-200">
                       <h4 className="font-mono text-xs font-bold uppercase tracking-widest text-gray-500 mb-3">Profile</h4>
-                      <p className="text-sm"><strong>Name:</strong> {profile.name}</p>
-                      <p className="text-sm"><strong>ID:</strong> {profile.admissionNumber}</p>
-                      <p className="text-sm"><strong>Dept:</strong> {profile.department}{profile.semester && ` - ${profile.semester}`}</p>
-                      <p className="text-sm"><strong>Contact:</strong> {profile.email} / {profile.phone}</p>
+                      <p className="text-sm wrap-anywhere"><strong>Name:</strong> {profile.name}</p>
+                      <p className="text-sm wrap-anywhere"><strong>ID:</strong> {profile.admissionNumber}</p>
+                      <p className="text-sm wrap-anywhere"><strong>Dept:</strong> {profile.department}{profile.semester && ` - ${profile.semester}`}</p>
+                      <p className="text-sm wrap-anywhere"><strong>Contact:</strong> {profile.email} / {profile.phone}</p>
                     </Motion.div>
 
                     <Motion.div variants={fadeUpVariant}>
                       <h4 className="font-mono text-xs font-bold uppercase tracking-widest text-gray-500 mb-2">Q1. Why IEDC?</h4>
-                      <p className="text-sm text-text-light whitespace-pre-wrap p-3 bg-gray-50 border border-gray-100">{answers.motivation}</p>
+                      <p className="text-sm text-text-light whitespace-pre-wrap wrap-anywhere p-3 bg-gray-50 border border-gray-100">{answers.motivation}</p>
                     </Motion.div>
 
                     <Motion.div variants={fadeUpVariant}>
                       <h4 className="font-mono text-xs font-bold uppercase tracking-widest text-gray-500 mb-2">Q2. Teamwork</h4>
-                      <p className="text-sm text-text-light whitespace-pre-wrap p-3 bg-gray-50 border border-gray-100">{answers.teamworkInitiative}</p>
+                      <p className="text-sm text-text-light whitespace-pre-wrap wrap-anywhere p-3 bg-gray-50 border border-gray-100">{answers.teamworkInitiative.trim() ? answers.teamworkInitiative : 'Optional — no answer provided.'}</p>
                     </Motion.div>
 
                     <Motion.div variants={fadeUpVariant}>
                       <h4 className="font-mono text-xs font-bold uppercase tracking-widest text-gray-500 mb-2">Q3. Idea</h4>
-                      <p className="text-sm text-text-light whitespace-pre-wrap p-3 bg-gray-50 border border-gray-100">{answers.representativeIdea}</p>
+                      <p className="text-sm text-text-light whitespace-pre-wrap wrap-anywhere p-3 bg-gray-50 border border-gray-100">{answers.representativeIdea.trim() ? answers.representativeIdea : 'Optional — no answer provided.'}</p>
                     </Motion.div>
                   </Motion.div>
 
                   <div className="flex gap-4">
-                    <button disabled={isSubmitting} onClick={prevStep} className="py-4 px-6 border border-gray-200 text-gray-500 font-mono text-xs font-bold uppercase tracking-widest hover:bg-gray-50 transition-colors flex justify-center items-center disabled:opacity-50">
+                    <button aria-label="Previous step" disabled={isSubmitting} onClick={prevStep} className="py-4 px-6 border border-gray-200 text-gray-500 font-mono text-xs font-bold uppercase tracking-widest hover:bg-gray-50 transition-colors flex justify-center items-center disabled:opacity-50">
                       <FaArrowLeft />
                     </button>
                     <button 

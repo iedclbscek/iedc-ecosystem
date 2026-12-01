@@ -1,1 +1,5 @@
 @import "../../../../shared/event-preview.css";
+
+.ev-preview .ev-preview-banner {position: relative;}
+.ev-preview-poster-status {position: absolute;inset: 0;display: grid;place-items: center;padding: 12px;color: var(--op-muted);font-size: 13px;}
+.ev-preview :is(.ev-preview-title-block, .ev-preview-details > div, .ev-preview-section, .ev-preview-link span) {min-width: 0;overflow-wrap: anywhere;}

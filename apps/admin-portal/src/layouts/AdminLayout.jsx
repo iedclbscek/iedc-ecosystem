@@ -57,14 +57,23 @@ export default function AdminLayout() {
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
 
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 740px)');
+    function closeOnDesktop(event) {
+      if (!event.matches && drawer.current?.open) drawer.current.close();
+    }
+    mobile.addEventListener('change', closeOnDesktop);
+    return () => mobile.removeEventListener('change', closeOnDesktop);
+  }, []);
+
   const requestNavigation = (action) => { const event = new CustomEvent('iedc:navigate', { cancelable: true, detail: action }); if (window.dispatchEvent(event)) action(); };
   const choosePage = (path) => { requestNavigation(() => navigate(path)); setPageSearch(''); setSearchOpen(false); drawer.current?.close(); };
   const sidebar = (mobile = false) => <>
     <div className="shell-rail-head"><Brand/>{mobile && <button className="shell-icon-button" aria-label="Close navigation" onClick={() => drawer.current?.close()}><X size={19}/></button>}</div>
     <p className="shell-nav-label">Workspace</p>
     <nav className="shell-nav" aria-label="Workspace navigation">{visible.map((entry) => { const [path, title] = entry; const PageIcon = entry[3]; return <NavLink end={path === '/'} key={path} to={path} onClick={() => drawer.current?.close()}><PageIcon size={17}/><span>{title}</span></NavLink>; })}</nav>
-    {active && normalizePortalRole(user?.role) !== 'super_admin' && (active.access?.pageEdit || active.access?.pagePublish) && <nav className="shell-nav"><NavLink to={`/clubs/${active.id}/nexus`}><PanelsTopLeft size={17}/><span>Nexus page</span></NavLink></nav>}
-    {normalizePortalRole(user?.role) === 'super_admin' && <nav className="shell-nav"><NavLink to="/nexus"><PanelsTopLeft size={17}/><span>Nexus directory</span></NavLink></nav>}
+    {active && normalizePortalRole(user?.role) !== 'super_admin' && (active.access?.pageEdit || active.access?.pagePublish) && <nav className="shell-nav"><NavLink to={`/clubs/${active.id}/nexus`} onClick={() => drawer.current?.close()}><PanelsTopLeft size={17}/><span>Nexus page</span></NavLink></nav>}
+    {normalizePortalRole(user?.role) === 'super_admin' && <nav className="shell-nav"><NavLink to="/nexus" onClick={() => drawer.current?.close()}><PanelsTopLeft size={17}/><span>Nexus directory</span></NavLink></nav>}
     <div className="shell-identity-card"><div className="shell-identity-top"><span className="shell-avatar">{(user?.name || user?.membershipId || 'U').slice(0, 1).toUpperCase()}</span><div><strong>{user?.name || user?.membershipId || 'User'}</strong><small>{active?.name || 'IEDC workspace'}</small></div></div><button type="button" onClick={() => signout.mutate()} disabled={signout.isPending}><LogOut size={15}/>{signout.isPending ? 'Signing out…' : 'Sign out'}</button></div>
   </>;
 

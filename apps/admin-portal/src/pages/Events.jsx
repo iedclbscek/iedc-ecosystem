@@ -65,7 +65,7 @@ function RegistrationSearch({ clubId, query, onQueryChange, selectedIds, onToggl
   const normalizedQuery = normalize(query);
   const enabled = !disabled && normalizedQuery.length >= 2;
 
-  const { data, isFetching } = useQuery({
+  const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ['club-member-search', clubId, normalizedQuery],
     queryFn: () => searchStudents(normalizedQuery, 'student', { clubId }),
     enabled,
@@ -80,6 +80,8 @@ function RegistrationSearch({ clubId, query, onQueryChange, selectedIds, onToggl
         <Search className="absolute left-4 top-3 text-slate-400" size={18} />
         <input
           type="text"
+          aria-label="Search club members"
+          disabled={disabled}
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder="Search by name, email, or membership ID..."
@@ -92,10 +94,12 @@ function RegistrationSearch({ clubId, query, onQueryChange, selectedIds, onToggl
         <div className="mt-2 border border-slate-200 rounded-xl overflow-hidden bg-white">
           <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
             {isFetching ? (
-              <div className="p-3 flex items-center gap-2 text-slate-500">
-                <Loader2 className="animate-spin" size={16} />
-                Searching...
+              <div role="status" className="p-3 flex items-center gap-2 text-slate-500">
+                <Loader2 className="animate-spin" size={16} aria-hidden="true" />
+                Searching…
               </div>
+            ) : isError ? (
+              <FormAlert className="m-2">Could not search members. <button type="button" onClick={() => refetch()}>Try again</button></FormAlert>
             ) : students.length === 0 ? (
               <div className="p-3 text-slate-500">No students found.</div>
             ) : (
@@ -109,13 +113,14 @@ function RegistrationSearch({ clubId, query, onQueryChange, selectedIds, onToggl
                   <button
                     key={id}
                     type="button"
+                    aria-pressed={checked}
                     onClick={() => onToggleId(id)}
                     className={`w-full text-left p-3 hover:bg-slate-50 transition-colors ${
                       checked ? 'bg-blue-50/60' : ''
                     }`}
                   >
-                    <div className="font-semibold text-slate-900">{name}</div>
-                    {meta ? <div className="text-xs text-slate-500 mt-0.5">{meta}</div> : null}
+                      <div className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{name}</div>
+                      {meta ? <div className="text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]">{meta}</div> : null}
                   </button>
                 );
               })
@@ -125,6 +130,20 @@ function RegistrationSearch({ clubId, query, onQueryChange, selectedIds, onToggl
       ) : null}
     </div>
   );
+}
+
+export function EventPagination({ data, hasEvents, requestedPage, onPage, label, busy }) {
+  const page = hasEvents ? data?.page || requestedPage : requestedPage;
+  if (!hasEvents && page <= 1) return null;
+  const totalPages = data?.totalPages || Math.max(1, page - 1);
+
+  return <div className="op-footer">
+    <span>{!hasEvents || page > totalPages ? 'This page is unavailable.' : `Page ${page} of ${totalPages} (${data.total || 0} events)`}</span>
+    <div className="flex gap-2">
+      <button type="button" aria-label={`Previous ${label} page`} onClick={() => onPage(Math.max(1, Math.min(page - 1, totalPages)))} disabled={busy || page <= 1} className="op-icon"><ChevronLeft size={16} /></button>
+      <button type="button" aria-label={`Next ${label} page`} onClick={() => onPage(page + 1)} disabled={busy || page >= totalPages} className="op-icon"><ChevronRight size={16} /></button>
+    </div>
+  </div>;
 }
 
 function ClubsEvents({ tabs }) {
@@ -203,9 +222,10 @@ function ClubsEvents({ tabs }) {
     retry: false,
   });
 
-  const { data: usersData, isError: usersError } = useQuery({
+  const canReadDirectory = hasWorkspacePermission(meData, 'users');
+  const { data: usersData, isLoading: usersLoading, isError: usersError, refetch: retryUsers } = useQuery({
     ...userDirectoryQuery(meData?.id),
-    enabled: hasWorkspacePermission(meData, 'users') && (isCreateClubOpen || isEditClubOpen || isCreateEventOpen || isEditEventOpen),
+    enabled: canReadDirectory && (isCreateClubOpen || isEditClubOpen || isCreateEventOpen || isEditEventOpen),
     retry: false,
   });
 
@@ -227,8 +247,11 @@ function ClubsEvents({ tabs }) {
 
   const selectedClub = scopedClubs.find((c) => String(c?._id) === String(selectedClubId)) || null;
   const clubUsers = [...(selectedClub?.managerUsers || []), ...(selectedClub?.editorUsers || []), ...(selectedClub?.memberUsers || []), ...(eventEditing?.coordinatorUsers || [])];
-  const users = hasWorkspacePermission(meData, 'users') && !usersError ? (usersData?.users || []) :
+  const users = canReadDirectory && usersData ? (usersData.users || []) :
     [...new Map(clubUsers.filter(user => user?._id).map(user => [String(user._id), user])).values()];
+  const directoryNotice = canReadDirectory && (usersLoading
+    ? <p className="op-caption" role="status">Loading users…</p>
+    : usersError ? <FormAlert>Could not load the full user directory. <button type="button" onClick={() => retryUsers()}>Try again</button></FormAlert> : null);
   const isAdmin = normalizePortalRole(meData?.role) === 'super_admin';
   const selectedAccess = getWorkspaceAccess(meData, selectedClubId);
   const canEditEvents = isAdmin || selectedAccess.edit;
@@ -239,7 +262,7 @@ function ClubsEvents({ tabs }) {
 
   const {
     data: eventsData,
-    isLoading: eventsLoading,
+    isLoading: eventsLoading, isFetching: eventsFetching,
     isError: eventsError, refetch: retryEvents,
   } = useQuery({
     queryKey: ['clubEvents', selectedClubId, eventSearch, eventPage],
@@ -276,13 +299,11 @@ function ClubsEvents({ tabs }) {
 
   const deleteClubMutation = useMutation({
     mutationFn: deleteClub,
-    onSuccess: () => {
+    onSuccess: (_, deletedClubId) => {
       toast.success('Club deleted');
       queryClient.invalidateQueries({ queryKey: ['clubs'] });
       queryClient.invalidateQueries({ queryKey: ['me'] });
-      if (selectedClubId && String(selectedClubId) === String(clubEditing?._id)) {
-        setSelectedClubId('');
-      }
+      setSelectedClubId(previous => String(previous) === String(deletedClubId) ? '' : previous);
       setClubEditing(null);
     },
     onError: (err) => toast.error(err?.response?.data?.message || 'Failed to delete club'),
@@ -290,9 +311,9 @@ function ClubsEvents({ tabs }) {
 
   const createEventMutation = useMutation({
     mutationFn: createClubEvent,
-    onSuccess: () => {
+    onSuccess: (_, { clubId }) => {
       toast.success('Event created');
-      queryClient.invalidateQueries({ queryKey: ['clubEvents', selectedClubId] });
+      queryClient.invalidateQueries({ queryKey: ['clubEvents', clubId] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
       setIsCreateEventOpen(false);
       setCreateEventForm({
@@ -316,9 +337,9 @@ function ClubsEvents({ tabs }) {
 
   const updateEventMutation = useMutation({
     mutationFn: updateClubEvent,
-    onSuccess: () => {
+    onSuccess: (_, { clubId }) => {
       toast.success('Event updated');
-      queryClient.invalidateQueries({ queryKey: ['clubEvents', selectedClubId] });
+      queryClient.invalidateQueries({ queryKey: ['clubEvents', clubId] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
       setIsEditEventOpen(false);
       setEventEditing(null);
@@ -328,9 +349,9 @@ function ClubsEvents({ tabs }) {
 
   const deleteEventMutation = useMutation({
     mutationFn: deleteClubEvent,
-    onSuccess: () => {
+    onSuccess: (_, { clubId }) => {
       toast.success('Event deleted');
-      queryClient.invalidateQueries({ queryKey: ['clubEvents', selectedClubId] });
+      queryClient.invalidateQueries({ queryKey: ['clubEvents', clubId] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
     },
     onError: (err) => toast.error(err?.response?.data?.message || 'Failed to delete event'),
@@ -377,9 +398,6 @@ function ClubsEvents({ tabs }) {
                 type="button"
                 onClick={() => {
                   toast.dismiss(t.id);
-                  if (String(selectedClubId) === String(club._id)) {
-                    setSelectedClubId('');
-                  }
                   deleteClubMutation.mutate(club._id);
                 }}
                 className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold"
@@ -529,9 +547,10 @@ function ClubsEvents({ tabs }) {
               </div>
             </div>
 
+            {clubsError && clubsData && <FormAlert className="m-4">Could not refresh clubs. Showing the previous results. <button type="button" onClick={() => retryClubs()}>Try again</button></FormAlert>}
             {clubsLoading ? (
               <RowsSkeleton rows={6} columns={2} compact label="Loading clubs" />
-            ) : clubsError ? (
+            ) : clubsError && !clubsData ? (
               <FormAlert className="m-4">Could not load clubs. <button type="button" onClick={() => retryClubs()}>Try again</button></FormAlert>
             ) : filteredClubs.length === 0 ? (
               <div className="p-6 text-slate-500">{clubSearch.trim() ? 'No clubs match your search.' : isAdmin ? 'No clubs yet. Create a club to get started.' : 'No clubs are assigned to your account.'}</div>
@@ -552,7 +571,7 @@ function ClubsEvents({ tabs }) {
                     <div key={club._id} className={`flex items-center gap-1 px-3 py-1.5 ${active ? 'bg-blue-50' : ''}`}>
                       <button type="button" aria-pressed={active} className="min-w-0 flex-1 rounded-lg px-2 py-2 text-left hover:bg-slate-50"
                         onClick={() => { setSelectedClubId(String(club._id)); setEventPage(1); setEventSearch(''); }}>
-                        <span className="block font-semibold text-slate-900">{club.name}</span>
+                        <span className="block font-semibold text-slate-900 [overflow-wrap:anywhere]">{club.name}</span>
                         <span className="text-xs text-slate-500">{pluralizeCount(managerCount, 'lead')} · {pluralizeCount(editorCount, 'editor')} · {pluralizeCount(memberCount, 'member')}</span>
                       </button>
                         {active && canManageMembers ? (
@@ -592,10 +611,11 @@ function ClubsEvents({ tabs }) {
 
         <div className="min-w-0 space-y-4">
           <div className="op-card overflow-hidden min-w-0">
+            {mode === 'club' && clubsError && <FormAlert className="m-4">Could not load club details. <button type="button" onClick={() => retryClubs()}>Try again</button></FormAlert>}
             <div className="op-card-head">
-              <div className="flex items-center gap-2">
-                <CalendarDays size={18} className="text-slate-400" />
-                <h2 className="font-bold">{selectedClub?.name ? `${selectedClub.name} Events` : 'Events'}</h2>
+              <div className="flex min-w-0 items-center gap-2">
+                <CalendarDays size={18} className="shrink-0 text-slate-400" />
+                <h2 className="font-bold [overflow-wrap:anywhere]">{selectedClub?.name ? `${selectedClub.name} Events` : 'Events'}</h2>
               </div>
 
               <div className="op-actions">
@@ -625,13 +645,14 @@ function ClubsEvents({ tabs }) {
               </div>
             </div>
 
+            {eventsError && eventsData && <FormAlert className="m-4">Could not refresh events. Showing the previous results. <button type="button" onClick={() => retryEvents()}>Try again</button></FormAlert>}
             {!selectedClubId ? (
               <div className="op-empty">
-                {mode === 'club' ? 'Loading club...' : 'Select a club to view its events.'}
+                {mode === 'club' && clubsLoading ? 'Loading club…' : 'Select a club to view its events.'}
               </div>
             ) : eventsLoading ? (
               <TableSkeleton rows={7} columns={6} label="Loading club events" />
-            ) : eventsError ? (
+            ) : eventsError && !eventsData ? (
               <FormAlert className="m-4">Could not load events. <button type="button" onClick={() => retryEvents()}>Try again</button></FormAlert>
             ) : events.length === 0 ? (
               <div className="op-empty">{eventSearch.trim() ? 'No events match your search.' : 'No events scheduled yet.'}</div>
@@ -662,14 +683,14 @@ function ClubsEvents({ tabs }) {
 
                       return (
                         <tr key={e?._id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-6 py-4 font-semibold text-slate-900 whitespace-nowrap">
+                          <td className="px-6 py-4 font-semibold text-slate-900"><div className="max-w-xs [overflow-wrap:anywhere]">
                             {e?.title || '—'}
-                      {e.location && <span className="block mt-1 text-xs font-normal text-slate-500">{e.location}</span>}</td>
+                      {e.location && <span className="block mt-1 text-xs font-normal text-slate-500">{e.location}</span>}</div></td>
                           <td className="px-6 py-4 text-slate-600 whitespace-nowrap"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${e.status === 'published' ? 'bg-emerald-50 text-emerald-700' : e.status === 'cancelled' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700'}`}>{e.status || 'draft'}</span></td>
                           <td className="px-6 py-4 text-slate-600 whitespace-nowrap">{e?.visibility || 'public'}</td>
                           <td className="px-6 py-4 text-slate-600 whitespace-nowrap">{displayDate(e.startAt)}
                       {e.endAt && <span className="block text-xs text-slate-500">Until {displayDate(e.endAt)}</span>}</td>
-                          <td className="px-6 py-4 text-slate-600">{displayCoordinators}</td>
+                          <td className="px-6 py-4 text-slate-600"><div className="max-w-xs [overflow-wrap:anywhere]">{displayCoordinators}</div></td>
                           <td className="px-6 py-4">
                             <div className="flex justify-end gap-1">
                               {canPublishEvents ? (
@@ -710,15 +731,9 @@ function ClubsEvents({ tabs }) {
                     })}
                   </tbody>
                 </table>
-                <div className="op-footer">
-                  <span>Page {eventsData?.page || 1} of {eventsData?.totalPages || 1} ({eventsData?.total || 0} events)</span>
-                  <div className="flex gap-2">
-                    <button type="button" aria-label="Previous events page" onClick={() => setEventPage(Math.max(1, (eventsData?.page || 1) - 1))} disabled={(eventsData?.page || 1) <= 1} className="op-icon"><ChevronLeft size={16} /></button>
-                    <button type="button" aria-label="Next events page" onClick={() => setEventPage(Math.min(eventsData?.totalPages || 1, (eventsData?.page || 1) + 1))} disabled={(eventsData?.page || 1) >= (eventsData?.totalPages || 1)} className="op-icon"><ChevronRight size={16} /></button>
-                  </div>
-                </div>
               </div>
             )}
+            {selectedClubId && !eventsLoading && <EventPagination data={eventsData} hasEvents={events.length > 0} requestedPage={eventPage} onPage={setEventPage} label="events" busy={eventsFetching} />}
           </div>
         </div>
       </div>
@@ -766,7 +781,8 @@ function ClubsEvents({ tabs }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-xs font-bold text-slate-500">Club Leads</label>
-                  <MultiSelectUsers
+                  {directoryNotice}
+                  {(!directoryNotice || users.length > 0) && <MultiSelectUsers
                     users={users}
                     selectedIds={createClubForm.managerUserIds}
                     searchEnabled
@@ -778,7 +794,7 @@ function ClubsEvents({ tabs }) {
                         managerUserIds: toggleFromArray(p.managerUserIds, id),
                       }))
                     }
-                  />
+                  />}
                   <div className="text-[11px] text-slate-400">
                     Leads can later add editors and members.
                   </div>
@@ -853,7 +869,8 @@ function ClubsEvents({ tabs }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-xs font-bold text-slate-500">Club Leads</label>
-                  {isAdmin ? (
+                  {directoryNotice}
+                  {isAdmin ? (!directoryNotice || users.length > 0) && (
                   <MultiSelectUsers
                     users={users}
                     selectedIds={editClubForm.managerUserIds}
@@ -879,7 +896,7 @@ function ClubsEvents({ tabs }) {
 
                 <div className="space-y-2">
                   <label className="text-xs font-bold text-slate-500">Editors</label>
-                  <MultiSelectUsers
+                  {(!directoryNotice || users.length > 0) && <MultiSelectUsers
                     users={users}
                     selectedIds={editClubForm.editorUserIds}
                     onToggle={(id) =>
@@ -889,7 +906,7 @@ function ClubsEvents({ tabs }) {
                       }))
                     }
                     disabled={!canManageMembers}
-                  />
+                  />}
                   {!canManageMembers ? (
                     <div className="text-[11px] text-slate-400">
                       Only club leads can manage editors.
@@ -942,7 +959,7 @@ function ClubsEvents({ tabs }) {
                                   ),
                                 }));
                               }}
-                              className={`px-3 py-1.5 rounded-full border border-slate-200 text-sm ${
+                              className={`max-w-full [overflow-wrap:anywhere] px-3 py-1.5 rounded-full border border-slate-200 text-sm ${
                                 canManageMembers
                                   ? 'hover:bg-slate-50 text-slate-700'
                                   : 'text-slate-500'
@@ -998,6 +1015,7 @@ function ClubsEvents({ tabs }) {
           clubId={selectedClubId}
           initialData={createEventForm}
           coordinators={users}
+          coordinatorNotice={directoryNotice}
           isSubmitting={createEventMutation.isPending}
           saveError={createEventMutation.error}
           canPublish={canPublishEvents}
@@ -1041,6 +1059,7 @@ function ClubsEvents({ tabs }) {
           clubId={selectedClubId}
           initialData={editEventForm}
           coordinators={users}
+          coordinatorNotice={directoryNotice}
           isSubmitting={updateEventMutation.isPending}
           saveError={updateEventMutation.error}
           canPublish={canPublishEvents}
@@ -1125,24 +1144,28 @@ function LegacyEvents({ tabs }) {
     coordinatorUserIds: [],
   });
 
-  const { data: eventsData, isLoading: eventsLoading, isError: eventsError, refetch: retryEvents } = useQuery({
+  const { data: eventsData, isLoading: eventsLoading, isFetching: eventsFetching, isError: eventsError, refetch: retryEvents } = useQuery({
     queryKey: ['events', search, page],
     queryFn: () => fetchEvents(search, { page, limit: 20, scope: 'iedc' }),
     retry: false,
   });
 
-  const { data: usersData, isError: usersError } = useQuery({
+  const canReadDirectory = hasWorkspacePermission(meData, 'users');
+  const { data: usersData, isLoading: usersLoading, isError: usersError, refetch: retryUsers } = useQuery({
     ...userDirectoryQuery(meData?.id),
-    enabled: hasWorkspacePermission(meData, 'users') && (isCreateOpen || isEditOpen),
+    enabled: canReadDirectory && (isCreateOpen || isEditOpen),
     retry: false,
   });
 
   const events = Array.isArray(eventsData?.events) ? eventsData.events : [];
 
 
-  const coordinatorOptions = hasWorkspacePermission(meData, 'users') && !usersError
-    ? usersData?.users || []
+  const coordinatorOptions = canReadDirectory && usersData
+    ? usersData.users || []
     : selected?.coordinatorUsers?.length ? selected.coordinatorUsers : [selected?.coordinatorUser].filter(Boolean);
+  const coordinatorNotice = canReadDirectory && (usersLoading
+    ? <p className="op-caption" role="status">Loading users…</p>
+    : usersError ? <FormAlert>Could not load the full user directory. <button type="button" onClick={() => retryUsers()}>Try again</button></FormAlert> : null);
 
   const createMutation = useMutation({
     mutationFn: createEvent,
@@ -1286,9 +1309,10 @@ function LegacyEvents({ tabs }) {
           </div>
         </div>
 
+        {eventsError && eventsData && <FormAlert className="m-4">Could not refresh events. Showing the previous results. <button type="button" onClick={() => retryEvents()}>Try again</button></FormAlert>}
         {eventsLoading ? (
           <TableSkeleton rows={7} columns={6} label="Loading organization events" />
-        ) : eventsError ? (
+        ) : eventsError && !eventsData ? (
           <FormAlert className="m-4">Could not load events. <button type="button" onClick={() => retryEvents()}>Try again</button></FormAlert>
         ) : events.length === 0 ? (
           <div className="op-empty">{search.trim() ? 'No events match your search.' : 'No events scheduled yet.'}</div>
@@ -1308,16 +1332,16 @@ function LegacyEvents({ tabs }) {
               <tbody className="divide-y divide-slate-50">
                 {events.map((e) => (
                   <tr key={e?._id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="px-6 py-4 font-semibold text-slate-900 whitespace-nowrap">
+                    <td className="px-6 py-4 font-semibold text-slate-900"><div className="max-w-xs [overflow-wrap:anywhere]">
                       {e?.title || '—'}
-                      {e.location && <span className="block mt-1 text-xs font-normal text-slate-500">{e.location}</span>}</td>
+                      {e.location && <span className="block mt-1 text-xs font-normal text-slate-500">{e.location}</span>}</div></td>
                     <td className="px-6 py-4 text-slate-600 whitespace-nowrap"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${e.status === 'published' ? 'bg-emerald-50 text-emerald-700' : e.status === 'cancelled' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700'}`}>{e.status || 'draft'}</span></td>
                     <td className="px-6 py-4 text-slate-600 whitespace-nowrap">{e?.visibility || 'public'}</td>
                     <td className="px-6 py-4 text-slate-600 whitespace-nowrap">{displayDate(e.startAt)}
                       {e.endAt && <span className="block text-xs text-slate-500">Until {displayDate(e.endAt)}</span>}</td>
-                    <td className="px-6 py-4 text-slate-600 whitespace-nowrap">
+                    <td className="px-6 py-4 text-slate-600"><div className="max-w-xs [overflow-wrap:anywhere]">
                       {(e.coordinatorUsers || []).map(u => u.name || u.membershipId).filter(Boolean).join(', ') || e.coordinatorUser?.name || e.coordinatorUser?.membershipId || '—'}
-                    </td>
+                    </div></td>
                     <td className="px-6 py-4">
                       <div className="flex justify-end gap-1">
                         <button
@@ -1341,15 +1365,9 @@ function LegacyEvents({ tabs }) {
                 ))}
               </tbody>
             </table>
-            <div className="op-footer">
-              <span>Page {eventsData?.page || 1} of {eventsData?.totalPages || 1} ({eventsData?.total || 0} events)</span>
-              <div className="flex gap-2">
-                <button type="button" aria-label="Previous organization events page" onClick={() => setPage(Math.max(1, (eventsData?.page || 1) - 1))} disabled={(eventsData?.page || 1) <= 1} className="op-icon"><ChevronLeft size={16} /></button>
-                <button type="button" aria-label="Next organization events page" onClick={() => setPage(Math.min(eventsData?.totalPages || 1, (eventsData?.page || 1) + 1))} disabled={(eventsData?.page || 1) >= (eventsData?.totalPages || 1)} className="op-icon"><ChevronRight size={16} /></button>
-              </div>
-            </div>
           </div>
         )}
+        {!eventsLoading && <EventPagination data={eventsData} hasEvents={events.length > 0} requestedPage={page} onPage={setPage} label="organization events" busy={eventsFetching} />}
       </div>
 
       {/* Create modal */}
@@ -1359,6 +1377,7 @@ function LegacyEvents({ tabs }) {
           eventType="iedc"
           initialData={createForm}
           coordinators={coordinatorOptions}
+          coordinatorNotice={coordinatorNotice}
           isSubmitting={createMutation.isPending}
           saveError={createMutation.error}
           onSubmit={(data) => {
@@ -1391,6 +1410,7 @@ function LegacyEvents({ tabs }) {
           eventType="iedc"
           initialData={editForm}
           coordinators={coordinatorOptions}
+          coordinatorNotice={coordinatorNotice}
           isSubmitting={updateMutation.isPending}
           saveError={updateMutation.error}
           onSubmit={(data) => {

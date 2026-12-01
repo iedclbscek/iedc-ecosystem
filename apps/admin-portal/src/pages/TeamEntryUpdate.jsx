@@ -53,6 +53,7 @@ function CropPhoto({ source, onClose, onApply }) {
           }} />
       </ReactCrop>
     </div>
+    {!crop && !error && <p className="px-5 py-3 op-caption" role="status">Loading photo…</p>}
     {error && <FormAlert>{error}</FormAlert>}
     <footer className="profile-crop-actions"><button className="op-secondary" onClick={onClose}>Cancel</button>
       <button className="op-primary" disabled={!crop?.width || Boolean(error)} onClick={applyCrop}>Use photo</button></footer>
@@ -71,6 +72,7 @@ function ProfileForm({ entry, token }) {
     setSource('');
   }
   const [photoError, setPhotoError] = useState('');
+  const [failedPhoto, setFailedPhoto] = useState('');
   const saved = useMutation({
     mutationFn: updateWebsiteTeamEntrySelf,
     onSuccess: data => {
@@ -102,7 +104,9 @@ function ProfileForm({ entry, token }) {
       if (!saved.isPending && Object.keys(changes).length) saved.mutate({ token, ...changes });
     }}>
       <div className="profile-identity">
-        {photo ? <img src={photo} alt="Your profile" className="profile-avatar" /> : <span className="profile-avatar"><UserRound size={24} /></span>}
+        {photo && photo !== failedPhoto
+          ? <img src={photo} alt="Your profile" className="profile-avatar" onError={() => setFailedPhoto(photo)} />
+          : <span className="profile-avatar" role="img" aria-label={photo ? 'Profile photo unavailable' : 'No profile photo'}><UserRound size={24} aria-hidden="true" /></span>}
         <div><strong>{entry.name || 'Your profile'}</strong><p>{[entry.roleTitle || 'Member', entry.year].filter(Boolean).join(' · ')}</p>{entry.email && <p>{entry.email}</p>}</div>
       </div>
       <fieldset className="profile-fields" disabled={saved.isPending}>
@@ -152,9 +156,9 @@ export default function TeamEntryUpdate() {
   }
 
   return <AccountPage wide title="Update your profile" description="Manage the photo and social links on your IEDC team profile.">
-    {query.isLoading ? <div className="account-form"><RowsSkeleton rows={6} columns={2} label="Loading your profile" /></div>
+    {query.isPending && !query.isPaused ? <div className="account-form"><RowsSkeleton rows={6} columns={2} label="Loading your profile" /></div>
       : query.data?.entry ? <ProfileForm key={token} entry={query.data.entry} token={token} />
-      : <div className="account-form"><FormAlert>Could not load this profile. Reopen the link from your IEDC email and try again.</FormAlert>
+      : <div className="account-form"><FormAlert>Could not load this profile. Check your connection and try again.</FormAlert>
         <button className="op-secondary" disabled={query.isFetching} onClick={() => query.refetch()}>Try again</button></div>}
   </AccountPage>;
 }

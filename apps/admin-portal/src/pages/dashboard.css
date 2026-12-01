@@ -45,7 +45,7 @@ a.ds-metric:hover {border-color:#a2b2ff}
 .ds-plot-value p {margin-top:8px;font-size:11px}
 .ds-change {font-weight:650;background:#e3f8eb;border-radius:5px;color:#167a48;padding:3px 5px}.ds-change.down {background:#ffe8ee;color:#a62e56}
 .ds-trend svg {display:block;width:100%;height:116px;overflow:visible}
-.ds-ticks {display:flex;justify-content:space-between;margin-left:7%;color:var(--subtle);font-size:10px}
+.ds-ticks {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;margin-left:7%;color:var(--subtle);font-size:10px}
 .ds-breakdown {border:1px solid var(--border);border-radius:12px;padding:13px 14px 12px}
 .ds-breakdown h3 {font-size:12px;font-weight:600;margin:0 0 10px}
 .ds-segments {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
@@ -77,6 +77,7 @@ a.ds-metric:hover {border-color:#a2b2ff}
 .ds-schedule tr:last-child td {border-bottom:0;padding-bottom:0}
 .ds-schedule time,.ds-status {white-space:nowrap}
 .ds-event-name {gap:8px}
+.ds-event-name>div,.ds-next>strong {min-width:0;overflow-wrap:anywhere}
 .ds-event-name>span {flex:none;background:#f1f3fa;border:1px solid var(--border);border-radius:8px;padding:7px;color:#526ab1}
 .ds-event-name b {font-weight:600}.ds-event-name small {color:var(--subtle);font-size:11px}
 .ds-status {color:#805921;background:#fbf3e6;padding:3px 7px;border-radius:5px;font-size:10px;text-transform:capitalize}
@@ -87,3 +88,4 @@ a.ds-metric:hover {border-color:#a2b2ff}
 @media(max-width:1080px) {.ds-panel{padding:16px}.ds-plot-row{grid-template-columns:minmax(65px,.55fr) minmax(0,1.45fr)}.ds-columns{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}}
 @media(max-width:850px) {.ds-columns{grid-template-columns:1fr}.ds-stack:last-child{grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr))}.ds-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px) {.ds-dashboard{gap:14px}.ds-heading{gap:12px}.ds-tools{width:100%;flex-wrap:wrap;justify-content:space-between}.ds-range span,.ds-range select,.ds-primary{font-size:11px}.ds-range span{padding-inline:9px}.ds-primary{padding:0 13px}.ds-metrics{gap:9px}.ds-metric{padding:14px}.ds-metric-label{font-size:12px}.ds-card{border-radius:14px}.ds-metric strong{margin:10px 0 3px}.ds-plot-row{grid-template-columns:82px minmax(0,1fr)}.ds-schedule td{padding:10px 4px}.ds-event-name>span{display:none}.ds-bars{margin-top:4px}}
+@media(max-width:420px) {.ds-segments{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}}

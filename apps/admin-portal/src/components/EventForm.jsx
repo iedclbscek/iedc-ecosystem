@@ -14,6 +14,8 @@ function validateEvent({ title, shortDescription, startAt, endAt }) {
   if (!title?.trim()) return { field: 'title', message: 'Enter an event title.' };
   if (shortDescription?.length > 200) return { field: 'shortDescription', message: 'Shorten the summary to 200 characters or fewer.' };
   if (endAt && !startAt) return { field: 'startAt', message: 'Add a start time before setting an end time.' };
+  if (startAt && !Number.isFinite(new Date(startAt).getTime())) return { field: 'startAt', message: 'Choose a valid start date and time.' };
+  if (endAt && !Number.isFinite(new Date(endAt).getTime())) return { field: 'endAt', message: 'Choose a valid end date and time.' };
   if (endAt && new Date(endAt) <= new Date(startAt)) return { field: 'endAt', message: 'Choose an end time after the start time.' };
   return null;
 }
@@ -24,6 +26,7 @@ export default function EventForm({
   workspaceName = eventType === 'club' ? 'Club events' : 'Organization events',
   initialData,
   coordinators = [],
+  coordinatorNotice,
   onSubmit,
   onCancel,
   onPreview,
@@ -234,8 +237,9 @@ export default function EventForm({
                       </li>
                     ))}
                   </ul>}
-                  <MultiSelectUsers users={coordinators} selectedIds={selectedIds} onToggle={toggleCoordinator}
-                    searchEnabled searchPlaceholder="Search coordinators" emptyMessage="No coordinators match your search." />
+                  {coordinatorNotice}
+                  {(!coordinatorNotice || coordinators.length > 0) && <MultiSelectUsers users={coordinators} selectedIds={selectedIds} onToggle={toggleCoordinator}
+                    searchEnabled searchPlaceholder="Search coordinators" emptyMessage="No coordinators match your search." />}
                 </section>
               </div>
             </details>

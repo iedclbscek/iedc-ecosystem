@@ -169,13 +169,14 @@ export default function EventBannerUploader({
             <button type="button" className="op-icon" aria-label="Close crop editor" disabled={isUploading} onClick={closeCrop}><X size={16} /></button>
           </header>
           <div className="poster-crop__body">
-            <div className="poster-crop__stage">
+            <div className="poster-crop__stage" aria-busy={!maximum && !error}>
               <ReactCrop crop={crop || undefined} aspect={ASPECT} keepSelection ruleOfThirds disabled={isUploading || !maximum}
                 onChange={(_, next) => resize(next.width / maximum.width * 100, next)}>
                 <img ref={image} src={file.url} alt="Poster to crop" draggable="false" onLoad={initializeCrop}
                   onError={() => { setCrop(null); setMaximum(null); setError('This image could not be opened. Cancel and choose another poster.'); }} />
               </ReactCrop>
             </div>
+            {!maximum && !error && <p role="status" className="poster-crop__help">Opening poster…</p>}
             <p className="poster-crop__help">Move the frame to choose the 16:9 area for your event.</p>
             <div className="poster-crop__size">
               <label htmlFor={rangeId}>Crop size</label><output htmlFor={rangeId}>{size}%</output>

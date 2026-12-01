@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
+import { Component, lazy, Suspense } from 'react';
+import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AlertTriangle, ArrowLeft, Construction } from 'lucide-react';
 
@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowLeft, Construction } from 'lucide-react';
 import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
 import ScrollToTop from './components/ui/ScrollToTop';
-import { RouteSkeleton } from './components/ui/PublicPageState';
+import { PublicErrorState, RouteSkeleton } from './components/ui/PublicPageState';
 
 // Pages
 const HomePage = lazy(() => import('./pages/HomePage'));
@@ -22,6 +22,27 @@ const ExecomProfilePage = lazy(() => import('./pages/ExecomProfilePage'));
 const FirstYearRepresentativesPage = lazy(() => import('./pages/FirstYearRepresentativesPage'));
 const SecondYearRepresentativesPage = lazy(() => import('./pages/SecondYearRepresentativesPage'));
 
+class RouteErrorBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="pt-20">
+        <PublicErrorState
+          title="Page unavailable"
+          message="This page could not load. Retry to reload it, or use the navigation to open another page."
+          onRetry={() => window.location.reload()}
+        />
+      </div>
+    );
+  }
+}
+
 // --- UPDATED PLACEHOLDER COMPONENT ---
 const PlaceholderPage = ({ title, type = "404" }) => {
   return (
@@ -29,7 +50,7 @@ const PlaceholderPage = ({ title, type = "404" }) => {
       {/* Background Pattern */}
       <div className="absolute inset-0 opacity-[0.03] [background-image:linear-gradient(to_right,#000_1px,transparent_1px),linear-gradient(to_bottom,#000_1px,transparent_1px)] [background-size:20px_20px] pointer-events-none"></div>
       
-      <div className="max-w-md w-full text-center p-10 border-2 border-dashed border-gray-300 bg-white/50 backdrop-blur-sm">
+      <div className="max-w-md w-full text-center p-6 sm:p-10 border-2 border-dashed border-gray-300 bg-white/50 backdrop-blur-sm [overflow-wrap:anywhere]">
         
         <div className="w-16 h-16 bg-gray-50 border border-gray-200 flex items-center justify-center mx-auto mb-6">
           {type === "404" ? (
@@ -54,7 +75,7 @@ const PlaceholderPage = ({ title, type = "404" }) => {
 
         <Link
           to="/"
-          className="inline-flex items-center gap-2 px-8 py-3 bg-text-dark text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-accent transition-colors"
+          className="inline-flex items-center gap-2 px-4 sm:px-8 py-3 bg-text-dark text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-accent transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           Return_Base
@@ -66,28 +87,30 @@ const PlaceholderPage = ({ title, type = "404" }) => {
 
 // App router wrapper to access location
 const AppContent = () => {
+  const { pathname } = useLocation();
+
   return (
     <div className="flex flex-col min-h-screen">
       <Navbar />
       <main data-scroll-surface className="flex-grow">
-        <Suspense fallback={<RouteSkeleton />}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/events" element={<EventsPage />} />
-          <Route path="/events/:id" element={<EventPage />} />
-          <Route path="/team" element={<TeamPage />} />
-          <Route path="/team/:id" element={<ExecomProfilePage />} />
-          <Route path="/nexus" element={<CommunitiesPage />} />
-          <Route path="/nexus/:id" element={<CommunityPage />} />
-          <Route path="/register" element={<RegistrationPage />} />
-          <Route path="/first-year-representatives" element={<FirstYearRepresentativesPage />} />
-          <Route path="/second-year-representatives" element={<SecondYearRepresentativesPage />} />
-          
-          {/* Use the new placeholder style for 404 */}
-          <Route path="*" element={<PlaceholderPage title="Signal Lost" type="404" />} />
-        </Routes>
-        </Suspense>
+        <RouteErrorBoundary key={pathname}>
+          <Suspense fallback={<RouteSkeleton />}>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/events" element={<EventsPage />} />
+              <Route path="/events/:id" element={<EventPage />} />
+              <Route path="/team" element={<TeamPage />} />
+              <Route path="/team/:id" element={<ExecomProfilePage />} />
+              <Route path="/nexus" element={<CommunitiesPage />} />
+              <Route path="/nexus/:id" element={<CommunityPage />} />
+              <Route path="/register" element={<RegistrationPage />} />
+              <Route path="/first-year-representatives" element={<FirstYearRepresentativesPage />} />
+              <Route path="/second-year-representatives" element={<SecondYearRepresentativesPage />} />
+              <Route path="*" element={<PlaceholderPage title="Signal Lost" type="404" />} />
+            </Routes>
+          </Suspense>
+        </RouteErrorBoundary>
       </main>
       <Footer />
     </div>

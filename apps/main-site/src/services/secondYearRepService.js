@@ -4,7 +4,7 @@ const API_URL = import.meta.env.VITE_API_URL || "";
 const BASE = `${API_URL}/api/second-year-representatives`;
 
 export const getSecondYearRepStatus = async () => {
-  const res = await axios.get(`${BASE}/status`);
+  const res = await axios.get(`${BASE}/status`, { timeout: 15000 });
   return res.data; // { isOpen: boolean }
 };
 
@@ -21,6 +21,7 @@ export const verifyOtp = async (membershipId, email, otp) => {
 export const getProfile = async (token) => {
   const res = await axios.get(`${BASE}/profile`, {
     headers: { Authorization: `Bearer ${token}` },
+    timeout: 15000,
   });
   return res.data;
 };

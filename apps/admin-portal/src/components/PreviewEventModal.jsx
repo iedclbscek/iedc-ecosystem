@@ -38,6 +38,7 @@ function EventLink({ label, value }) {
 
 export default function PreviewEventModal({ event, onClose }) {
   const [failedPoster, setFailedPoster] = useState(null);
+  const [loadedPoster, setLoadedPoster] = useState(null);
   const poster = event.posterUrl || event.image;
   const title = event.title?.trim() || 'Untitled event';
   const status = event.status || 'draft';
@@ -60,7 +61,10 @@ export default function PreviewEventModal({ event, onClose }) {
       </header>
       <div className="ev-preview-content">
         {poster && failedPoster !== poster ? (
-          <div className="ev-preview-banner"><img src={poster} alt={`Banner for ${title}`} referrerPolicy="no-referrer" onError={() => setFailedPoster(poster)} /></div>
+          <div className="ev-preview-banner">
+            {loadedPoster !== poster && <span className="ev-preview-poster-status" role="status">Loading banner…</span>}
+            <img src={poster} alt={`Banner for ${title}`} referrerPolicy="no-referrer" onLoad={() => setLoadedPoster(poster)} onError={() => setFailedPoster(poster)} />
+          </div>
         ) : (
           <div className="ev-preview-no-banner"><ImageIcon size={19} aria-hidden="true" /><span>{poster ? 'Banner unavailable' : 'No banner added'}</span></div>
         )}

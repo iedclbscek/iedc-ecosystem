@@ -116,7 +116,7 @@ test('a published Nexus page renders member links and omits hidden sections', as
 test('membership registration starts at email verification', async () => {
   const markup = await render('pages/RegistrationPage');
   assert.match(markup, /<input[^>]*name="email"[^>]*>/);
-  assert.match(markup, /<button[^>]*disabled=""[^>]*>Request_Verification_Code<\/button>/);
+  assert.match(markup, /<button[^>]*disabled=""[^>]*>Request verification code<\/button>/);
   assert.doesNotMatch(markup, /<input[^>]*name="admissionNo"/);
 });
 
@@ -165,7 +165,7 @@ test('membership submission preserves the existing membership ID on a duplicate 
 
 for (const [year, loadingMessage] of [
   ['first', /aria-busy="true" aria-label="Checking application status"/],
-  ['second', /role="status"[^>]*>Loading application/],
+  ['second', /role="status"[^>]*>Checking application status/],
 ]) {
   test(`${year}-year representative applications wait for availability before offering verification`, async () => {
     const page = year === 'first' ? 'FirstYearRepresentativesPage' : 'SecondYearRepresentativesPage';

@@ -35,3 +35,10 @@
 .nexus-member-socials{display:flex;align-items:center;gap:6px;margin-top:9px}.nexus-member-socials a{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:1px solid var(--nexus-border);border-radius:4px;color:var(--nexus-muted);transition:color .15s,border-color .15s}.nexus-member-socials a:hover{color:var(--nexus-accent);border-color:var(--nexus-accent)}
 
 .nexus-image-unavailable { display: grid; place-items: center; min-height: 160px; aspect-ratio: 16 / 10; background: #f0f0ec; color: #6e6e6e; border: 1px solid #e5e5df; font: 12px/1.5 monospace; text-align: center; padding: 20px; }
+
+.nexus-links a { min-width: 0; max-width: 100%; }
+.nexus-people article > div, .nexus-custom-bar > span { min-width: 0; }
+.nexus-member-socials, .nexus-custom-bar { flex-wrap: wrap; }
+.nexus-member-socials a { flex-shrink: 0; }
+.nexus-stats { grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr)); }
+.nexus-feed-error button { margin-top: 8px; color: var(--nexus-ink); font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

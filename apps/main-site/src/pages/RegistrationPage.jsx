@@ -33,11 +33,13 @@ const RegistrationPage = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitLockRef = useRef(false);
   const [errors, setErrors] = useState({});
+  const [submissionError, setSubmissionError] = useState('');
 
   // Verification States
   const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSendingCode, setIsSendingCode] = useState(false);
+  const [verificationError, setVerificationError] = useState('');
   const [verificationCode, setVerificationCode] = useState('');
   const [showVerificationField, setShowVerificationField] = useState(false);
   const [otpToken, setOtpToken] = useState('');
@@ -71,11 +73,12 @@ const RegistrationPage = () => {
     if ((name === 'department' || name === 'yearOfJoining') && value && errors[name]) {
       setErrors(prev => ({ ...prev, [name]: undefined }));
     }
-    if (name === 'email' && isEmailVerified) {
-      setIsEmailVerified(false);
+    if (name === 'email') {
+      setVerificationError('');
       setShowVerificationField(false);
       setVerificationCode('');
-      setOtpToken('');
+      setCanResend(true);
+      setResendCountdown(0);
     }
   };
 
@@ -116,20 +119,30 @@ const RegistrationPage = () => {
 
   const prevStep = () => setCurrentStep(prev => prev - 1);
 
+  const resetVerification = () => {
+    setIsEmailVerified(false);
+    setShowVerificationField(false);
+    setVerificationCode('');
+    setOtpToken('');
+    setVerificationError('');
+  };
+
   // --- 3. Email Logic (Server OTP) ---
   const sendVerificationCode = async () => {
     if (!formData.email) return toast.error("Enter email first");
-    if (!canResend) return;
+    if (!canResend || isSendingCode || isVerifying) return;
 
     setIsSendingCode(true);
+    setVerificationError('');
     try {
       await sendRegistrationOtp(formData.email);
       setShowVerificationField(true);
+      setVerificationCode('');
       setResendCountdown(60);
       setCanResend(false);
       toast.success("Verification code sent");
     } catch (err) {
-      toast.error(err.message);
+      setVerificationError(err.message);
     } finally {
       setIsSendingCode(false);
     }
@@ -137,8 +150,10 @@ const RegistrationPage = () => {
 
   const verifyCode = async () => {
     if (!formData.email) return toast.error("Enter email first");
-    if (!verificationCode.trim()) return toast.error("Enter the code");
+    if (isVerifying || isSendingCode) return;
+    if (!verificationCode.trim()) return setVerificationError("Enter the code from your email.");
 
+    setVerificationError('');
     setIsVerifying(true);
     try {
       const data = await verifyRegistrationOtp({
@@ -153,7 +168,7 @@ const RegistrationPage = () => {
       setShowVerificationField(false);
       toast.success("Verified!");
     } catch (err) {
-      toast.error(err.message);
+      setVerificationError(err.message);
     } finally {
       setIsVerifying(false);
     }
@@ -162,7 +177,13 @@ const RegistrationPage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitLockRef.current) return;
-    if (!validateStep(1) || !validateStep(2) || !validateStep(3)) {
+    if (currentStep < 3) {
+      nextStep();
+      return;
+    }
+    const invalidStep = [1, 2, 3].find(step => !validateStep(step));
+    if (invalidStep) {
+      setCurrentStep(invalidStep);
       toast.error("Please complete all required fields.");
       return;
     }
@@ -174,6 +195,7 @@ const RegistrationPage = () => {
     }
 
     submitLockRef.current = true;
+    setSubmissionError('');
     setIsSubmitting(true);
     try {
       const res = await submitRegistration({ ...formData, otpToken });
@@ -188,21 +210,20 @@ const RegistrationPage = () => {
       setErrors({});
       setCurrentStep(1);
 
-      setIsEmailVerified(false);
+      resetVerification();
       setIsVerifying(false);
       setIsSendingCode(false);
-      setVerificationCode('');
-      setShowVerificationField(false);
-      setOtpToken('');
       setCanResend(true);
       setResendCountdown(0);
     } catch (err) {
-      // If the user double-submits, the first request can succeed and the second
-      // can return 409. Treat it as "already submitted" rather than "failed".
-      if (err?.status === 409 && err?.data?.membershipId) {
+      if (err?.status === 400 && err.message === 'jwt expired') {
+        resetVerification();
+        setCurrentStep(1);
+        setVerificationError('Your email verification expired. Request a new code. The rest of your application is still here.');
+      } else if (err?.status === 409 && err?.data?.membershipId) {
         toast.success(`Already submitted! Membership ID: ${err.data.membershipId}`);
       } else {
-        toast.error("Transmission Failed: " + (err?.message || "Unknown error"));
+        setSubmissionError(err?.message || "We could not submit your application. Please try again.");
       }
     } finally {
       setIsSubmitting(false);
@@ -217,7 +238,7 @@ const RegistrationPage = () => {
       <div className="w-full max-w-5xl grid lg:grid-cols-12 shadow-2xl rounded-2xl overflow-hidden border border-gray-200 bg-white">
 
         {/* LEFT PANEL */}
-        <div className="lg:col-span-4 bg-text-dark text-white p-10 flex flex-col justify-between relative overflow-hidden">
+        <div className="lg:col-span-4 bg-text-dark text-white p-5 sm:p-10 flex flex-col justify-between relative overflow-hidden">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-10" style={{
             backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
             backgroundSize: '40px 40px',
@@ -248,7 +269,7 @@ const RegistrationPage = () => {
         </div>
 
         {/* RIGHT PANEL */}
-        <div className="lg:col-span-8 p-10 bg-white">
+        <div className="lg:col-span-8 min-w-0 p-5 sm:p-10 bg-white">
           <form onSubmit={handleSubmit}>
             <AnimatePresence mode='wait'>
 
@@ -272,39 +293,49 @@ const RegistrationPage = () => {
 
                   <div className="grid md:grid-cols-2 gap-6">
                     <div>
-                      <InputGroup label="Email Address" name="email" type="email" value={formData.email} onChange={handleInputChange} error={errors.email} disabled={isEmailVerified} />
+                      <InputGroup label="Email Address" name="email" type="email" value={formData.email} onChange={handleInputChange} error={errors.email} readOnly={isEmailVerified || isSendingCode || isVerifying} />
                       {!isEmailVerified && (
                         <div className="mt-2">
-                          {!showVerificationField ? (
-                            <button
-                              type="button"
-                              onClick={sendVerificationCode}
-                              disabled={isSendingCode || !formData.email || !canResend}
-                              className="text-xs font-bold text-accent hover:underline disabled:opacity-60"
-                            >
-                              {isSendingCode
-                                ? 'Sending_Signal...'
-                                : canResend
-                                  ? 'Request_Verification_Code'
-                                  : `Resend in ${resendCountdown}s`}
-                            </button>
-                          ) : (
-                            <div className="flex gap-2 mt-2 animate-in fade-in slide-in-from-top-2">
+                          {showVerificationField && (
+                            <div className="flex flex-wrap gap-2 mb-2">
                               <input
+                                id="registration-otp"
+                                aria-label="Verification code"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
                                 type="text"
                                 placeholder="123456"
                                 className="w-24 p-2 bg-gray-50 border border-gray-300 text-center font-mono text-sm rounded focus:border-accent outline-none"
                                 value={verificationCode}
                                 onChange={(e) => setVerificationCode(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); void verifyCode(); }
+                                }}
                               />
-                              <button type="button" onClick={verifyCode} disabled={isVerifying} className="px-4 py-2 bg-green-600 text-white text-xs font-bold rounded hover:bg-green-700">
-                                {isVerifying ? 'Verifying...' : 'Confirm'}
+                              <button type="button" onClick={verifyCode} disabled={isVerifying || isSendingCode} className="px-4 py-2 bg-green-600 text-white text-xs font-bold rounded hover:bg-green-700 disabled:opacity-60">
+                                {isVerifying ? 'Verifying…' : 'Confirm'}
                               </button>
                             </div>
                           )}
+                          <button
+                            type="button"
+                            onClick={sendVerificationCode}
+                            disabled={isSendingCode || isVerifying || !formData.email.trim() || !canResend}
+                            className="text-xs font-bold text-accent hover:underline disabled:opacity-60 wrap-anywhere"
+                          >
+                            {isSendingCode
+                              ? 'Sending…'
+                              : canResend
+                                ? (showVerificationField ? 'Request a new code' : 'Request verification code')
+                                : `Resend in ${resendCountdown}s`}
+                          </button>
                         </div>
                       )}
-                      {isEmailVerified && <p className="text-xs text-green-600 font-bold mt-1 flex items-center gap-1"><FaCheckCircle /> Verified</p>}
+                      {verificationError && <p role="alert" className="text-red-500 text-xs mt-2 font-mono wrap-anywhere">{verificationError}</p>}
+                      {isEmailVerified && <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold">
+                        <p className="flex items-center gap-1 text-green-600"><FaCheckCircle /> Verified</p>
+                        <button type="button" onClick={resetVerification} className="text-accent hover:underline">Change email</button>
+                      </div>}
                     </div>
 
                     <InputGroup label="Phone Number" name="phone" value={formData.phone} onChange={handleInputChange} error={errors.phone} />
@@ -404,8 +435,10 @@ const RegistrationPage = () => {
 
             </AnimatePresence>
 
+            {submissionError && <p role="alert" className="mt-4 text-red-600 text-sm wrap-anywhere">{submissionError}</p>}
+
             {/* Navigation Buttons */}
-            <div className="mt-10 flex justify-between items-center pt-6 border-t border-gray-100">
+            <div className="mt-10 flex flex-wrap justify-between items-center gap-3 pt-6 border-t border-gray-100">
               {currentStep > 1 ? (
                 <button type="button" onClick={prevStep} className="text-gray-400 hover:text-text-dark font-bold text-sm flex items-center gap-2">
                   <FaArrowLeft /> Back
@@ -413,11 +446,11 @@ const RegistrationPage = () => {
               ) : <div></div>}
 
               {currentStep < 3 ? (
-                <button type="button" onClick={nextStep} className="px-8 py-3 bg-text-dark text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-accent transition-colors">
+                <button key="next-phase" type="button" onClick={nextStep} className="px-8 py-3 bg-text-dark text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-accent transition-colors">
                   Next_Phase &gt;
                 </button>
               ) : (
-                <button type="submit" disabled={isSubmitting} className="px-8 py-3 bg-accent text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-accent-dark transition-colors flex items-center gap-2">
+                <button key="submit-application" type="submit" disabled={isSubmitting} className="max-w-full px-4 sm:px-8 py-3 bg-accent text-white font-mono text-xs font-bold uppercase tracking-widest hover:bg-accent-dark transition-colors flex items-center gap-2 wrap-anywhere disabled:opacity-60">
                   {isSubmitting ? 'Transmitting...' : 'Initialize_Protocol'} <FaPaperPlane />
                 </button>
               )}
@@ -452,15 +485,18 @@ const StepIndicator = ({ step, current, label, icon }) => {
 
 const InputGroup = ({ label, labelRight, error, ...props }) => (
   <div>
-    <div className="flex justify-between items-center mb-2">
-      <label className="block text-xs font-bold text-gray-500 uppercase">{label}</label>
+    <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
+      <label htmlFor={props.name} className="block text-xs font-bold text-gray-500 uppercase">{label}</label>
       {labelRight && <div>{labelRight}</div>}
     </div>
     <input
       {...props}
+      id={props.name}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? props.name + "-error" : undefined}
       className={`w-full bg-gray-50 border p-3 text-sm focus:border-accent focus:bg-white transition-all outline-none font-mono ${error ? 'border-red-500' : 'border-gray-200'}`}
     />
-    {error && <p className="text-red-500 text-xs mt-1 font-mono">{error}</p>}
+    {error && <p id={props.name + "-error"} className="text-red-500 text-xs mt-1 font-mono wrap-anywhere">{error}</p>}
   </div>
 );
 

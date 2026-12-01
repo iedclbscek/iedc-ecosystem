@@ -1,6 +1,6 @@
 import { isCancel } from 'axios';
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { 
   Calendar, 
   Clock, 
@@ -9,11 +9,8 @@ import {
   DollarSign, 
   User, 
   Tag, 
-  CheckCircle, 
-  XCircle,
   ArrowLeft,
   Share2,
-  Heart,
   Eye,
   Camera,
   X
@@ -23,45 +20,55 @@ import { normalizePublicEvent, parseEventDate, publicEventRegistration } from '.
 import { useCloudinaryImage } from '../utils/cloudinaryImage';
 import { EventDetailSkeleton, PublicErrorState } from '../components/ui/PublicPageState';
 
-const EventPage = () => {
-  const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000" : "");
-  if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) throw new Error("VITE_API_URL is required in production");
-  const { id } = useParams();
+const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000" : "");
+if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) throw new Error("VITE_API_URL is required in production");
+
+function eventPhotoSrc(photo) {
+  if (typeof photo !== 'string' || !photo.trim()) return null;
+  try {
+    const url = new URL(photo, API_BASE_URL || window.location.origin);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function EventDetail({ id }) {
   const navigate = useNavigate();
   const [event, setEvent] = useState(null);
   const poster = useCloudinaryImage(event?.image, 1280);
   const [loading, setLoading] = useState(true);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(null);
-  const [copyStatus, setCopyStatus] = useState('');
-  const [loadError, setLoadError] = useState('');
+  const [copyStatus, setCopyStatus] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchEvent(controller.signal);
-    return () => controller.abort();
-  }, [id, retryNonce]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const fetchEvent = async (signal) => {
-    try {
-      setLoading(true);
-      setLoadError('');
-      const response = await publicApi.get(`${API_BASE_URL}/api/events/${id}`, { signal });
-      
-      if (response.data.success) {
-        setEvent(normalizePublicEvent(response.data.event));
-      } else {
-        navigate('/404');
+    async function fetchEvent() {
+      try {
+        setLoading(true);
+        setLoadError(null);
+        const { data } = await publicApi.get(`${API_BASE_URL}/api/events/${encodeURIComponent(id)}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (!data?.success || !data.event || typeof data.event !== 'object') throw new Error('Invalid event response');
+        setEvent(normalizePublicEvent(data.event));
+      } catch (error) {
+        if (controller.signal.aborted || isCancel(error)) return;
+        setLoadError(error.response?.status === 404 ? 'not-found' : 'unavailable');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-    } catch (error) {
-      if (isCancel(error)) return;
-      console.error('Error fetching event:', error);
-      if (error.response?.status === 404) navigate('/404');
-      else setLoadError('We could not load this event. Check your connection and try again.');
-    } finally {
-      if (!signal?.aborted) setLoading(false);
     }
-  };
+    fetchEvent();
+    return () => controller.abort();
+  }, [id, retryNonce]);
+
+  useEffect(() => {
+    if (!copyStatus) return;
+    const timer = window.setTimeout(() => setCopyStatus(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
 
   const handleShare = async () => {
     if (navigator.share) {
@@ -71,40 +78,40 @@ const EventPage = () => {
           text: event.shortDescription,
           url: window.location.href,
         });
+        return;
       } catch (error) {
-        console.log('Error sharing:', error);
+        if (error?.name === 'AbortError') return;
       }
-    } else {
-      // Fallback to copying URL
-      navigator.clipboard.writeText(window.location.href);
-      alert('Event URL copied to clipboard!');
     }
+    await copyEventLink('share');
   };
 
-  const copyEventLink = async () => {
+  const copyEventLink = async (source) => {
     const currentUrl = window.location.href;
 
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(currentUrl);
       } else {
+        const opener = document.activeElement;
         const temp = document.createElement('textarea');
         temp.value = currentUrl;
         temp.style.position = 'fixed';
         temp.style.left = '-9999px';
         document.body.appendChild(temp);
-        temp.focus();
-        temp.select();
-        document.execCommand('copy');
-        document.body.removeChild(temp);
+        try {
+          temp.focus();
+          temp.select();
+          if (!document.execCommand('copy')) throw new Error('Copy failed');
+        } finally {
+          temp.remove();
+          opener?.focus({ preventScroll: true });
+        }
       }
 
-      setCopyStatus('Copied');
-      setTimeout(() => setCopyStatus(''), 1500);
-    } catch (error) {
-      console.error('Copy failed:', error);
-      setCopyStatus('Copy failed');
-      setTimeout(() => setCopyStatus(''), 1500);
+      setCopyStatus({ source, message: 'Copied' });
+    } catch {
+      setCopyStatus({ source, message: 'Could not copy the link. Copy it from your address bar.' });
     }
   };
 
@@ -141,16 +148,24 @@ const EventPage = () => {
   };
 
   if (loading) return <EventDetailSkeleton />;
-  if (loadError) return <PublicErrorState title="Event unavailable" message={loadError} onRetry={() => setRetryNonce((value) => value + 1)} />;
-  if (!event) return <div>Event not found</div>;
+  if (loadError === 'not-found') return <section className="mx-auto max-w-3xl px-6 pb-20 pt-36 text-center">
+    <h1 className="text-3xl font-bold text-text-dark">Event not found</h1>
+    <p className="mt-3 text-text-light">This event may have moved or is no longer public.</p>
+    <Link className="mt-6 inline-block border border-text-dark px-5 py-2 text-sm font-bold text-text-dark" to="/events">Browse events</Link>
+  </section>;
+  if (!event || loadError) return <PublicErrorState title="Event unavailable" message="We could not load this event. Check your connection and try again." onRetry={() => setRetryNonce((value) => value + 1)} />;
 
   const eventStatus = getEventStatus();
   const { registrationHref, externalHref, isOpen } = publicEventRegistration(event);
   const coordinatorNames = [...new Set([
-    ...(event.coordinatorUsers || []),
+    ...(Array.isArray(event.coordinatorUsers) ? event.coordinatorUsers : []),
     event.coordinatorUser,
-    ...(event.coordinators || []),
+    ...(Array.isArray(event.coordinators) ? event.coordinators : []),
   ].map(person => person?.name).filter(name => typeof name === 'string' && name.trim()))];
+  const photos = Array.isArray(event.eventPhotos) ? event.eventPhotos.map(eventPhotoSrc).filter(Boolean) : [];
+  const speakers = Array.isArray(event.speakers) ? event.speakers.filter(speaker => typeof speaker === 'string' && speaker.trim()) : [];
+  const tags = Array.isArray(event.tags) ? event.tags.filter(tag => typeof tag === 'string' && tag.trim()) : [];
+  const registered = Math.max(0, Number(event.registrationCount) || 0);
 
   const eventStartDate = event.date;
   const parsedEventEndDate = event.endDate;
@@ -176,13 +191,13 @@ const EventPage = () => {
     : '';
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 [overflow-wrap:anywhere]">
       {/* Hero Section */}
-      <div className="relative h-96 bg-gradient-to-br from-blue-600 to-purple-700 overflow-hidden flex justify-center items-center">
+      <div className="relative min-h-96 bg-gradient-to-br from-blue-600 to-purple-700 overflow-hidden flex justify-center items-center">
         {poster.src && (
           <img
             src={poster.src}
-            alt={event.title}
+            alt=""
             className="absolute inset-0 w-full h-full object-contain opacity-40 mix-blend-luminosity blur-sm"
           />
         )}
@@ -191,23 +206,24 @@ const EventPage = () => {
           <img
             {...poster}
             alt={event.title}
-            className="relative z-0 max-h-full object-contain drop-shadow-2xl"
+            className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain drop-shadow-2xl sm:relative sm:inset-auto sm:h-auto sm:w-auto sm:min-w-0 sm:max-h-96"
           />
         )}
         
         <div className="absolute inset-0 bg-black bg-opacity-40" />
         
-        <div className="relative max-w-7xl mx-auto px-6 h-full flex items-center">
+        <div className="relative mx-auto flex w-full min-w-0 max-w-7xl items-center px-6 pb-8 pt-24 sm:w-auto">
           <div className="text-white">
             <button
-              onClick={() => navigate(-1)}
+              type="button"
+              onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate('/events')}
               className="flex items-center gap-2 text-white/80 hover:text-white mb-6 transition-colors"
             >
               <ArrowLeft size={20} />
               Back
             </button>
             
-            <div className="flex items-center gap-4 mb-4">
+            <div className="flex flex-wrap items-center gap-4 mb-4">
               <span className={`px-3 py-1 rounded-full text-sm font-medium ${eventStatus.color}`}>
                 {eventStatus.status}
               </span>
@@ -221,11 +237,12 @@ const EventPage = () => {
               )}
             </div>
             
-            <h1 className="text-4xl md:text-5xl font-bold mb-4">{event.title}</h1>
+            <h1 className="text-4xl md:text-5xl font-bold mb-4">{typeof event.title === 'string' && event.title.trim() ? event.title : 'Untitled event'}</h1>
             <p className="text-xl md:text-2xl text-white/90 max-w-3xl">{event.shortDescription}</p>
             
-            <div className="flex items-center gap-6 mt-8">
+            <div className="flex flex-wrap items-center gap-6 mt-8">
               <button
+                type="button"
                 onClick={handleShare}
                 className="flex items-center gap-2 bg-white/20 text-white px-4 py-2 rounded-lg hover:bg-white/30 transition-colors"
               >
@@ -235,8 +252,11 @@ const EventPage = () => {
               
               <div className="flex items-center gap-2 text-white/80">
                 <Eye size={18} />
-                <span>{event.registrationCount || 0} interested</span>
+                <span>{registered} interested</span>
               </div>
+            </div>
+            <div role="status" className="text-sm text-white">
+              {copyStatus?.source === 'share' && copyStatus.message}
             </div>
           </div>
         </div>
@@ -245,9 +265,9 @@ const EventPage = () => {
       <div className="max-w-7xl mx-auto px-6 py-12">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
           {/* Main Content */}
-          <div className="lg:col-span-2 space-y-8">
+          <div className="min-w-0 lg:col-span-2 space-y-8">
             {/* Event Details */}
-            <div className="bg-white rounded-lg shadow-sm p-8">
+            <div className="bg-white rounded-lg shadow-sm p-5 sm:p-8">
               <h2 className="text-2xl font-bold text-gray-900 mb-6">Event Details</h2>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
@@ -284,7 +304,7 @@ const EventPage = () => {
                   <div>
                     <p className="font-medium text-gray-900">Participants</p>
                     <p className="text-gray-600">
-                      {event.registrationCount || 0} registered
+                      {registered} registered
                       {event.maxParticipants > 0 && ` / ${event.maxParticipants} max`}
                     </p>
                   </div>
@@ -303,18 +323,18 @@ const EventPage = () => {
               
               <div className="prose max-w-none">
                 <h3 className="text-lg font-semibold text-gray-900 mb-3">About This Event</h3>
-                <div className="text-gray-700 whitespace-pre-wrap">{event.fullDescription}</div>
+                <div className="text-gray-700 whitespace-pre-wrap">{event.fullDescription || 'More details will be announced.'}</div>
               </div>
             </div>
 
             {/* Speakers */}
-            {event.speakers && event.speakers.length > 0 && (
-              <div className="bg-white rounded-lg shadow-sm p-8">
+            {speakers.length > 0 && (
+              <div className="bg-white rounded-lg shadow-sm p-5 sm:p-8">
                 <h3 className="text-2xl font-bold text-gray-900 mb-6">Speakers</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {event.speakers.map((speaker, index) => (
+                  {speakers.map((speaker, index) => (
                     <div key={index} className="flex items-center gap-3 p-4 bg-gray-50 rounded-lg">
-                      <User className="text-gray-400" size={24} />
+                      <User className="shrink-0 text-gray-400" size={24} />
                       <span className="font-medium text-gray-900">{speaker}</span>
                     </div>
                   ))}
@@ -323,40 +343,39 @@ const EventPage = () => {
             )}
 
             {/* Event Photos */}
-            {event.eventPhotos && event.eventPhotos.length > 0 && (
-              <div className="bg-white rounded-lg shadow-sm p-8">
+            {photos.length > 0 && (
+              <div className="bg-white rounded-lg shadow-sm p-5 sm:p-8">
                 <h3 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2">
                   <Camera size={24} />
                   Event Photos
                 </h3>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                  {event.eventPhotos.map((photo, index) => (
-                    <img
-                      key={index}
-                      src={`${import.meta.env.VITE_API_URL}${photo}`}
-                      alt={`Event photo ${index + 1}`}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-40 object-cover rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
-                      onClick={() => setSelectedPhotoIndex(index)}
-                    />
+                  {photos.map((photo, index) => (
+                    <button key={`${index}-${photo}`} type="button" aria-label={`View event photo ${index + 1}`}
+                      className="relative grid h-40 min-w-0 place-items-center overflow-hidden rounded-lg bg-gray-100 text-sm text-gray-600 hover:opacity-90 transition-opacity"
+                      onClick={() => setSelectedPhotoIndex(index)}>
+                      <span className="px-2">Photo unavailable</span>
+                      <img src={photo} alt={`Event photo ${index + 1}`} loading="lazy" decoding="async"
+                        className="absolute inset-0 h-full w-full bg-gray-100 object-cover"
+                        onError={(error) => { error.currentTarget.hidden = true; }} />
+                    </button>
                   ))}
                 </div>
               </div>
             )}
 
             {/* Tags */}
-            {event.tags && event.tags.length > 0 && (
-              <div className="bg-white rounded-lg shadow-sm p-8">
+            {tags.length > 0 && (
+              <div className="bg-white rounded-lg shadow-sm p-5 sm:p-8">
                 <h3 className="text-2xl font-bold text-gray-900 mb-6">Tags</h3>
                 <div className="flex flex-wrap gap-2">
-                  {event.tags.map((tag, index) => (
+                  {tags.map((tag, index) => (
                     <span
                       key={index}
-                      className="flex items-center gap-1 bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm"
+                      className="flex max-w-full min-w-0 items-center gap-1 bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm"
                     >
-                      <Tag size={14} />
-                      {tag}
+                      <Tag className="shrink-0" size={14} />
+                      <span className="min-w-0">{tag}</span>
                     </span>
                   ))}
                 </div>
@@ -365,9 +384,9 @@ const EventPage = () => {
           </div>
 
           {/* Sidebar */}
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
             {/* Registration Card */}
-            <div className="bg-white rounded-lg shadow-sm p-6 sticky top-6">
+            <div className="bg-white rounded-lg shadow-sm p-6 lg:sticky lg:top-24">
               <div className="text-center mb-6">
                 <div className="text-3xl font-bold text-gray-900 mb-2">
                   {event.registrationFee > 0 ? `₹${event.registrationFee}` : 'Free'}
@@ -407,14 +426,14 @@ const EventPage = () => {
 
               <button
                 type="button"
-                onClick={copyEventLink}
+                onClick={() => copyEventLink('details')}
                 className="w-full border border-slate-200 bg-white text-slate-800 py-3 px-4 rounded-lg hover:bg-slate-50 transition-colors font-medium mb-3"
               >
                 Copy Event Link
               </button>
-              {copyStatus ? (
-                <div className="text-sm text-center text-slate-600 mb-3">{copyStatus}</div>
-              ) : null}
+              <div role="status" className="text-sm text-center text-slate-600">
+                {copyStatus?.source === 'details' && <p className="mb-3">{copyStatus.message}</p>}
+              </div>
 
               {hasCalendarData ? (
                 <a
@@ -438,15 +457,15 @@ const EventPage = () => {
 
               {event.maxParticipants > 0 && (
                 <div className="mt-4">
-                  <div className="flex items-center justify-between text-sm text-gray-600 mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600 mb-2">
                     <span>Availability</span>
-                    <span>{event.maxParticipants - (event.registrationCount || 0)} spots left</span>
+                    <span>{Math.max(0, event.maxParticipants - registered)} spots left</span>
                   </div>
                   <div className="w-full bg-gray-200 rounded-full h-2">
                     <div 
                       className="bg-blue-600 h-2 rounded-full transition-all duration-300"
                       style={{ 
-                        width: `${Math.min(((event.registrationCount || 0) / event.maxParticipants) * 100, 100)}%` 
+                        width: `${Math.min((registered / event.maxParticipants) * 100, 100)}%`
                       }}
                     />
                   </div>
@@ -461,7 +480,7 @@ const EventPage = () => {
                 <ul className="space-y-3">
                   {coordinatorNames.map(name => (
                     <li key={name} className="flex items-center gap-3 text-gray-900">
-                      <User aria-hidden="true" className="text-gray-400" size={18} /> {name}
+                      <User aria-hidden="true" className="shrink-0 text-gray-400" size={18} /> <span className="min-w-0">{name}</span>
                     </li>
                   ))}
                 </ul>
@@ -472,13 +491,13 @@ const EventPage = () => {
             <div className="bg-white rounded-lg shadow-sm p-6">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Event Stats</h3>
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-gray-600">Registrations</span>
-                  <span className="font-medium text-gray-900">{event.registrationCount || 0}</span>
+                  <span className="min-w-0 text-right font-medium text-gray-900">{registered}</span>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-gray-600">Category</span>
-                  <span className="font-medium text-gray-900">{event.category}</span>
+                  <span className="min-w-0 text-right font-medium text-gray-900">{event.category}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-gray-600">Status</span>
@@ -493,42 +512,53 @@ const EventPage = () => {
       </div>
 
       {/* Photo Viewer Modal */}
-      {selectedPhotoIndex !== null && (
-        <div className="fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-50" onClick={() => setSelectedPhotoIndex(null)}>
-          <div className="relative max-w-4xl max-h-full p-4">
-            <button
-              onClick={() => setSelectedPhotoIndex(null)}
-              className="absolute top-6 right-6 text-white hover:text-gray-300 z-10"
-            >
-              <X size={32} />
-            </button>
-            <img
-              src={`${import.meta.env.VITE_API_URL}${event.eventPhotos[selectedPhotoIndex]}`}
-              alt={`Event photo ${selectedPhotoIndex + 1}`}
-              className="max-w-full max-h-full object-contain rounded-lg"
-              onClick={(e) => e.stopPropagation()}
-            />
-            <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 flex gap-2">
-              <button
-                onClick={() => setSelectedPhotoIndex(Math.max(0, selectedPhotoIndex - 1))}
-                disabled={selectedPhotoIndex === 0}
-                className="bg-white/20 text-white px-3 py-2 rounded-lg hover:bg-white/30 transition-colors disabled:opacity-50"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => setSelectedPhotoIndex(Math.min(event.eventPhotos.length - 1, selectedPhotoIndex + 1))}
-                disabled={selectedPhotoIndex === event.eventPhotos.length - 1}
-                className="bg-white/20 text-white px-3 py-2 rounded-lg hover:bg-white/30 transition-colors disabled:opacity-50"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {selectedPhotoIndex !== null && <PhotoViewer photos={photos} index={selectedPhotoIndex}
+        onChange={setSelectedPhotoIndex} onClose={() => setSelectedPhotoIndex(null)} />}
     </div>
   );
-};
+}
 
-export default EventPage;
+function PhotoViewer({ photos, index, onChange, onClose }) {
+  const ref = useRef(null);
+  const [failedSrc, setFailedSrc] = useState(null);
+  const src = photos[index];
+  useEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    const overflow = document.documentElement.style.overflow;
+    dialog.showModal();
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      dialog.close();
+      document.documentElement.style.overflow = overflow;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return <dialog ref={ref} aria-label="Event photo viewer"
+    className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-black/90 p-4 text-white open:grid open:place-items-center"
+    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <button type="button" aria-label="Close photo viewer" onClick={onClose}
+      className="absolute right-4 top-4 p-2 text-white hover:text-gray-300">
+      <X size={28} aria-hidden="true" />
+    </button>
+    <div className="flex w-full max-w-4xl min-w-0 flex-col items-center gap-3">
+      {src && failedSrc !== src
+        ? <img key={src} src={src} alt={`Event photo ${index + 1}`} onError={() => setFailedSrc(src)}
+          className="max-h-[calc(100dvh_-_8rem)] max-w-full rounded-lg object-contain" />
+        : <p role="status" className="p-6 text-center">This photo could not be loaded.</p>}
+      <div className="flex flex-wrap justify-center gap-2">
+        <button type="button" onClick={() => onChange(index - 1)} disabled={index === 0}
+          className="rounded-lg bg-white/20 px-3 py-2 hover:bg-white/30 disabled:opacity-50">Previous</button>
+        <button type="button" onClick={() => onChange(index + 1)} disabled={index === photos.length - 1}
+          className="rounded-lg bg-white/20 px-3 py-2 hover:bg-white/30 disabled:opacity-50">Next</button>
+      </div>
+    </div>
+  </dialog>;
+}
+
+export default function EventPage() {
+  const { id } = useParams();
+  return <EventDetail key={id} id={id} />;
+}

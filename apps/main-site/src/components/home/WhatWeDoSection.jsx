@@ -60,10 +60,10 @@ const WhatWeDoSection = () => {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-0 border border-gray-200 overflow-hidden bg-white">
           
           {/* Main Visual Block (Large) */}
-          <div className="md:col-span-7 border-b md:border-b-0 md:border-r border-gray-200 p-12 relative flex flex-col justify-between group">
+          <div className="md:col-span-7 border-b md:border-b-0 md:border-r border-gray-200 p-6 sm:p-12 relative flex flex-col justify-between group">
             <div className="relative z-10">
               <span className="text-accent font-mono font-bold text-sm mb-4 block">// CORE_HUB</span>
-              <h3 className="text-4xl font-black text-text-dark tracking-tighter mb-6 max-w-md">
+              <h3 className="text-2xl sm:text-4xl font-black text-text-dark tracking-tighter mb-6 max-w-md [overflow-wrap:anywhere]">
                 WE ENGINEER THE INFRASTRUCTURE FOR SUCCESS.
               </h3>
               <p className="text-text-light max-w-sm mb-8">

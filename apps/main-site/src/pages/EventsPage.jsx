@@ -1,5 +1,5 @@
 import { isCancel } from 'axios';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion as Motion, AnimatePresence } from 'framer-motion';
 import { FaCalendarAlt, FaMapMarkerAlt, FaArrowRight, FaHistory } from 'react-icons/fa';
 import publicApi from '../services/publicApi.js';
@@ -11,6 +11,8 @@ import EventDetailModal from '../components/ui/EventDetailModal';
 const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000" : "");
 if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) throw new Error("VITE_API_URL is required in production");
 const PAGE_SIZE = 24;
+const REQUEST_TIMEOUT = 12000;
+const pendingFeeds = { upcoming: 'loading', past: 'loading' };
 
 const EventsPage = () => {
   const [activeFilter, setActiveFilter] = useState('All');
@@ -18,60 +20,76 @@ const EventsPage = () => {
   const [pastEvents, setPastEvents] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(null);
-  const [error, setError] = useState('');
+  const [feedStatus, setFeedStatus] = useState(pendingFeeds);
   const [paginationError, setPaginationError] = useState(null);
-  const [retryNonce, setRetryNonce] = useState(0);
   const [categories, setCategories] = useState(['All']);
   const [upcomingPage, setUpcomingPage] = useState(1);
   const [pastPage, setPastPage] = useState(1);
   const [hasMoreUpcoming, setHasMoreUpcoming] = useState(false);
   const [hasMorePast, setHasMorePast] = useState(false);
+  const paginationRequest = useRef(null);
 
-  // --- 1. Data Fetching (Kept logic same, just structure) ---
-  useEffect(() => {
+  const feedRequests = useRef({});
+
+  const fetchFeed = useCallback(async (time) => {
+    if (feedRequests.current[time]) return;
     const controller = new AbortController();
-    const fetchEvents = async () => {
-      try {
-        setLoading(true);
-        setError('');
-        const category = activeFilter === 'All' ? undefined : activeFilter;
-        const [upcomingResponse, pastResponse] = await Promise.all([
-          publicApi.get(`${API_BASE_URL}/api/events`, {
-            params: { limit: PAGE_SIZE, page: 1, time: 'upcoming', category, includeCategories: true },
-            signal: controller.signal,
-          }),
-          publicApi.get(`${API_BASE_URL}/api/events`, {
-            params: { limit: PAGE_SIZE, page: 1, time: 'past', category },
-            signal: controller.signal,
-          }),
-        ]);
-        if (!upcomingResponse.data?.success || !pastResponse.data?.success) {
-          throw new Error('Invalid events response');
-        }
-        setUpcomingEvents((upcomingResponse.data.events || []).map(normalizePublicEvent));
-        setPastEvents((pastResponse.data.events || []).map(normalizePublicEvent));
+    feedRequests.current[time] = controller;
+    setFeedStatus((current) => ({ ...current, [time]: 'loading' }));
+    const isUpcoming = time === 'upcoming';
+    try {
+      const { data } = await publicApi.get(`${API_BASE_URL}/api/events`, {
+        params: {
+          limit: PAGE_SIZE,
+          page: 1,
+          time,
+          category: activeFilter === 'All' ? undefined : activeFilter,
+          includeCategories: isUpcoming ? true : undefined,
+        },
+        signal: controller.signal,
+        timeout: REQUEST_TIMEOUT,
+      });
+      if (controller.signal.aborted) return;
+      if (!data?.success || !Array.isArray(data.events)) throw new Error('Invalid events response');
+      const events = data.events.map(normalizePublicEvent);
+      if (isUpcoming) {
+        setUpcomingEvents(events);
         setUpcomingPage(1);
+        setHasMoreUpcoming(Boolean(data.hasMore));
+        if (Array.isArray(data.categories)) {
+          setCategories([...new Set(['All', ...data.categories.filter(value => typeof value === 'string' && value.trim())])]);
+        }
+      } else {
+        setPastEvents(events);
         setPastPage(1);
-        setHasMoreUpcoming(Boolean(upcomingResponse.data.hasMore));
-        setHasMorePast(Boolean(pastResponse.data.hasMore));
-        setCategories(['All', ...(upcomingResponse.data.categories || [])]);
-
-      } catch (error) {
-        if (isCancel(error)) return;
-        console.error('Error fetching events:', error);
-        setError('We could not load the event feed. Check your connection and try again.');
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        setHasMorePast(Boolean(data.hasMore));
       }
-    };
+      setFeedStatus((current) => ({ ...current, [time]: 'ready' }));
+    } catch {
+      if (!controller.signal.aborted) {
+        setFeedStatus((current) => ({ ...current, [time]: 'error' }));
+      }
+    } finally {
+      if (feedRequests.current[time] === controller) delete feedRequests.current[time];
+    }
+  }, [activeFilter]);
 
-    fetchEvents();
-    return () => controller.abort();
-  }, [activeFilter, retryNonce]);
+  useEffect(() => {
+    fetchFeed('upcoming');
+    fetchFeed('past');
+    return () => {
+      Object.values(feedRequests.current).forEach((controller) => controller.abort());
+      feedRequests.current = {};
+      paginationRequest.current?.abort();
+      paginationRequest.current = null;
+    };
+  }, [fetchFeed]);
 
   const loadMore = async (time) => {
+    if (paginationRequest.current) return;
+    const controller = new AbortController();
+    paginationRequest.current = controller;
     const isUpcoming = time === 'upcoming';
     const nextPage = (isUpcoming ? upcomingPage : pastPage) + 1;
     try {
@@ -84,8 +102,12 @@ const EventsPage = () => {
           time,
           category: activeFilter === 'All' ? undefined : activeFilter,
         },
+        signal: controller.signal,
+        timeout: REQUEST_TIMEOUT,
       });
-      const nextEvents = (data.events || []).map(normalizePublicEvent);
+      if (controller.signal.aborted) return;
+      if (!data?.success || !Array.isArray(data.events)) throw new Error('Invalid events response');
+      const nextEvents = data.events.map(normalizePublicEvent);
       if (isUpcoming) {
         setUpcomingEvents((current) => [...current, ...nextEvents]);
         setUpcomingPage(nextPage);
@@ -96,10 +118,13 @@ const EventsPage = () => {
         setHasMorePast(Boolean(data.hasMore));
       }
     } catch (requestError) {
-      console.error(`Error loading more ${time} events:`, requestError);
+      if (controller.signal.aborted || isCancel(requestError)) return;
       setPaginationError({ time, message: `We could not load more ${time} events.` });
     } finally {
-      setLoadingMore(null);
+      if (paginationRequest.current === controller) {
+        paginationRequest.current = null;
+        setLoadingMore(null);
+      }
     }
   };
 
@@ -108,8 +133,13 @@ const EventsPage = () => {
     setIsModalOpen(true);
   };
 
-  if (loading) return <EventsSkeleton />;
-  if (error) return <PublicErrorState title="Events unavailable" message={error} onRetry={() => setRetryNonce((value) => value + 1)} />;
+  if (feedStatus.upcoming === 'loading' && feedStatus.past === 'loading') return <EventsSkeleton />;
+  if (feedStatus.upcoming === 'error' && feedStatus.past === 'error') {
+    return <PublicErrorState title="Events unavailable" message="We could not load the event feed. Check your connection and try again." onRetry={() => {
+      fetchFeed('upcoming');
+      fetchFeed('past');
+    }} />;
+  }
 
   return (
     <div className="min-h-screen bg-bg-main">
@@ -129,7 +159,7 @@ const EventsPage = () => {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1 }}
-              className="text-5xl md:text-7xl font-black text-text-dark tracking-tighter leading-[0.9] mb-8"
+              className="text-4xl min-[400px]:text-5xl md:text-7xl font-black text-text-dark tracking-tighter leading-[0.9] mb-8"
             >
               OPERATIONAL <br />
               <span className="text-gray-300">TIMELINE.</span>
@@ -152,13 +182,24 @@ const EventsPage = () => {
         <div className="container mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
           
           {/* Category Tabs */}
-          <div className="flex overflow-x-auto no-scrollbar gap-2 w-full md:w-auto pb-2 md:pb-0">
+          <div className="flex min-w-0 max-w-full overflow-x-auto no-scrollbar gap-2 w-full md:w-auto pb-2 md:pb-0">
             {categories.map((category) => (
               <button
                 key={category}
-                onClick={() => setActiveFilter(category)}
+                type="button"
+                aria-pressed={activeFilter === category}
+                onClick={() => {
+                  if (activeFilter === category) return;
+                  Object.values(feedRequests.current).forEach((controller) => controller.abort());
+                  paginationRequest.current?.abort();
+                  setPaginationError(null);
+                  setLoadingMore(null);
+                  setFeedStatus(pendingFeeds);
+                  setPastEvents([]);
+                  setActiveFilter(category);
+                }}
                 className={`
-                  px-4 py-2 text-xs font-mono font-bold uppercase tracking-wider transition-all border
+                  max-w-full shrink-0 [overflow-wrap:anywhere] px-4 py-2 text-xs font-mono font-bold uppercase tracking-wider transition-all border
                   ${activeFilter === category 
                     ? 'bg-text-dark text-white border-text-dark' 
                     : 'bg-white text-gray-500 border-gray-200 hover:border-text-dark hover:text-text-dark'}
@@ -183,13 +224,16 @@ const EventsPage = () => {
              </span>
           </div>
 
-          {upcomingEvents.length === 0 ? (
-            <div className="w-full py-24 border-2 border-dashed border-gray-300 flex flex-col items-center justify-center text-center">
+          {feedStatus.upcoming === 'loading' ? (
+            <p className="py-10 text-sm text-gray-500" role="status">Loading upcoming events…</p>
+          ) : feedStatus.upcoming === 'error' ? (
+            <FeedRetry message="Upcoming events could not be loaded." onRetry={() => fetchFeed('upcoming')} />
+          ) : upcomingEvents.length === 0 ? (
+            <div className="w-full px-4 py-24 border-2 border-dashed border-gray-300 flex flex-col items-center justify-center text-center">
               <div className="text-6xl mb-4">🔭</div>
               <h3 className="text-xl font-bold text-text-dark uppercase mb-2">No Active Protocols Found</h3>
               <p className="text-text-light max-w-md">
                 There are currently no upcoming events in this category. 
-                Why not initiate one yourself?
               </p>
             </div>
           ) : (
@@ -208,7 +252,7 @@ const EventsPage = () => {
             </div>
             {hasMoreUpcoming && (
               <div className="mt-12 text-center">
-                <button type="button" disabled={loadingMore === 'upcoming'} onClick={() => loadMore('upcoming')} className="border border-text-dark bg-white px-7 py-3 font-mono text-xs font-bold uppercase tracking-widest disabled:opacity-50">
+                <button type="button" disabled={loadingMore !== null} onClick={() => loadMore('upcoming')} className="border border-text-dark bg-white px-7 py-3 font-mono text-xs font-bold uppercase tracking-widest disabled:opacity-50">
                   {loadingMore === 'upcoming' ? 'Loading…' : 'Load more upcoming events'}
                 </button>
               </div>
@@ -220,7 +264,7 @@ const EventsPage = () => {
       </section>
 
       {/* --- ARCHIVED LOGS (Past Events) --- */}
-      {pastEvents.length > 0 && (
+      {(feedStatus.past !== 'ready' || pastEvents.length > 0) && (
         <section className="py-20 bg-gray-50 border-t border-gray-200">
           <div className="container mx-auto px-6">
             <div className="flex items-center gap-4 mb-12">
@@ -230,14 +274,16 @@ const EventsPage = () => {
               </h2>
             </div>
 
+            {feedStatus.past === 'loading' && <p className="py-10 text-sm text-gray-500" role="status">Loading archived events…</p>}
+            {feedStatus.past === 'error' && <FeedRetry message="Archived events could not be loaded." onRetry={() => fetchFeed('past')} />}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 opacity-75 hover:opacity-100 transition-opacity duration-500">
               {pastEvents.map((event) => (
                 <div 
                   key={event._id || event.title}
                   onClick={() => openEventDetail(event)}
-                  className="group flex items-center bg-white border border-gray-200 p-4 hover:border-text-dark cursor-pointer transition-all"
+                  className="group flex min-w-0 items-center bg-white border border-gray-200 p-4 hover:border-text-dark cursor-pointer transition-all"
                 >
-                  <div className="bg-gray-100 p-3 mr-4 font-mono text-xs text-center min-w-[60px]">
+                  <div className="bg-gray-100 p-3 mr-4 font-mono text-xs text-center min-w-[60px] shrink-0">
                      <span className="block font-bold text-gray-600">
                        {event.date?.getDate() ?? 'TBA'}
                      </span>
@@ -245,7 +291,7 @@ const EventsPage = () => {
                        {event.date?.toLocaleString('default', { month: 'short' })}
                      </span>
                   </div>
-                  <div className="flex-grow">
+                  <div className="min-w-0 flex-grow [overflow-wrap:anywhere]">
                     <h4 className="font-bold text-text-dark group-hover:text-accent transition-colors">
                       {event.title}
                     </h4>
@@ -253,13 +299,15 @@ const EventsPage = () => {
                       {event.category}
                     </span>
                   </div>
-                  <FaArrowRight className="text-gray-300 group-hover:text-text-dark -translate-x-2 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all" />
+                  <button type="button" aria-label={`View event: ${event.title}`} className="shrink-0 p-2 text-gray-300 focus-visible:text-text-dark group-hover:text-text-dark">
+                    <FaArrowRight aria-hidden="true" className="-translate-x-2 opacity-0 group-focus-within:translate-x-0 group-focus-within:opacity-100 group-hover:translate-x-0 group-hover:opacity-100 transition-all" />
+                  </button>
                 </div>
               ))}
             </div>
-            {hasMorePast && (
+            {feedStatus.past === 'ready' && hasMorePast && (
               <div className="mt-10 text-center">
-                <button type="button" disabled={loadingMore === 'past'} onClick={() => loadMore('past')} className="border border-gray-400 bg-white px-7 py-3 font-mono text-xs font-bold uppercase tracking-widest disabled:opacity-50">
+                <button type="button" disabled={loadingMore !== null} onClick={() => loadMore('past')} className="border border-gray-400 bg-white px-7 py-3 font-mono text-xs font-bold uppercase tracking-widest disabled:opacity-50">
                   {loadingMore === 'past' ? 'Loading…' : 'Load more archived events'}
                 </button>
               </div>
@@ -280,6 +328,13 @@ const EventsPage = () => {
   );
 };
 
+function FeedRetry({ message, onRetry }) {
+  return <div className="flex flex-col items-center gap-4 border border-gray-200 bg-white p-6 text-center">
+    <p role="alert" className="text-text-light">{message}</p>
+    <button type="button" onClick={onRetry} className="border border-text-dark bg-white px-7 py-3 font-mono text-xs font-bold uppercase tracking-widest">Retry event feed</button>
+  </div>;
+}
+
 // --- SUB-COMPONENT: The "Dossier" Card ---
 const EventCard = ({ event, index, onClick }) => {
   const poster = useCloudinaryImage(event.image, 640);
@@ -293,7 +348,7 @@ const EventCard = ({ event, index, onClick }) => {
       exit={{ opacity: 0, scale: 0.9 }}
       transition={{ delay: index * 0.05 }}
       layout
-      className="group relative bg-white border border-gray-200 hover:border-text-dark hover:shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] transition-all duration-300 cursor-pointer flex flex-col h-full"
+      className="group relative min-w-0 bg-white border border-gray-200 hover:border-text-dark hover:shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] transition-all duration-300 cursor-pointer flex flex-col h-full"
       onClick={onClick}
     >
       {/* 1. Header Protocol Strip */}
@@ -340,32 +395,32 @@ const EventCard = ({ event, index, onClick }) => {
 
       {/* 3. Content Body */}
       <div className="p-6 flex flex-col flex-grow">
-        <h3 className="text-xl font-bold text-text-dark mb-3 group-hover:text-accent transition-colors leading-tight">
+        <h3 className="text-xl font-bold text-text-dark mb-3 group-hover:text-accent transition-colors leading-tight [overflow-wrap:anywhere]">
           {event.title}
         </h3>
         
         <div className="space-y-2 mb-6">
           <div className="flex items-center text-sm text-text-light">
-             <FaMapMarkerAlt className="mr-3 text-gray-400 text-xs" />
-             <span className="truncate">{event.location || "TBA"}</span>
+             <FaMapMarkerAlt className="mr-3 shrink-0 text-gray-400 text-xs" />
+             <span className="min-w-0 truncate">{event.location || "TBA"}</span>
           </div>
           <div className="flex items-center text-sm text-text-light">
-             <FaCalendarAlt className="mr-3 text-gray-400 text-xs" />
-             <span>
+             <FaCalendarAlt className="mr-3 shrink-0 text-gray-400 text-xs" />
+             <span className="min-w-0 [overflow-wrap:anywhere]">
                 {event.time || dateObj?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) || 'Time to be announced'}
              </span>
           </div>
         </div>
 
         {/* 4. Action Footer */}
-        <div className="mt-auto pt-4 border-t border-gray-100 flex justify-between items-center">
+        <button type="button" aria-label={`View event: ${event.title}`} className="mt-auto pt-4 border-t border-gray-100 flex justify-between items-center text-left">
            <span className="text-xs font-mono font-bold text-gray-400 uppercase group-hover:text-text-dark transition-colors">
              View_Dossier
            </span>
-           <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center group-hover:bg-text-dark group-hover:text-white transition-all">
+           <span className="w-8 h-8 shrink-0 rounded-full bg-gray-100 flex items-center justify-center group-hover:bg-text-dark group-hover:text-white transition-all">
              <FaArrowRight className="text-xs transform -rotate-45 group-hover:rotate-0 transition-transform duration-300" />
-           </div>
-        </div>
+           </span>
+        </button>
       </div>
     </Motion.div>
   );

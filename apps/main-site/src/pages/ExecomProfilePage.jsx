@@ -10,6 +10,7 @@ import {
   FaCheck,
 } from "react-icons/fa";
 import publicApi from "../services/publicApi.js";
+import { teamSocialUrl } from "../services/teamService.js";
 import { ProfileSkeleton, PublicErrorState } from "../components/ui/PublicPageState";
 import { useCloudinaryImage } from "../utils/cloudinaryImage";
 
@@ -26,96 +27,96 @@ const ExecomProfilePage = ({ memberId }) => {
   const params = useParams();
   const id = memberId || params.id;
 
-  const [member, setMember] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const current = profile?.id === id ? profile : null;
+  const member = current?.member;
   const portrait = useCloudinaryImage(member?.imageUrl, 640, member);
-  const [copied, setCopied] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState(null);
+  const shared = shareFeedback?.id === id ? shareFeedback : null;
   const [retryNonce, setRetryNonce] = useState(0);
-  const [showLink, setShowLink] = useState(false);
 
   useEffect(() => {
+    if (!id) return;
     const controller = new AbortController();
     const fetchMember = async () => {
       try {
-        setLoading(true);
-        setError(null);
         const { data } = await publicApi.get(
           `${API_BASE_URL}/api/public/execom/${encodeURIComponent(id)}`, { signal: controller.signal }
         );
-        setMember(data.member);
-        setCopied(false);
-        setShowLink(false);
+        if (controller.signal.aborted) return;
+        if (!data?.member || typeof data.member !== "object" || Array.isArray(data.member)) {
+          throw new Error("Invalid team profile");
+        }
+        setProfile({ id, member: data.member });
+        setShareFeedback(null);
       } catch (err) {
         if (controller.signal.aborted) return;
-        if (err.response?.status === 404) {
-          setError("Member not found");
-        } else {
-          setError("Failed to load profile");
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        const retryable = err.response?.status !== 404;
+        setProfile({ id, retryable, error: retryable
+          ? "We could not load this profile. Check your connection and try again."
+          : "This team profile could not be found." });
       }
     };
-    if (id) fetchMember();
+    fetchMember();
     return () => controller.abort();
   }, [id, retryNonce, API_BASE_URL]);
 
-  const url = new URL(`/team/${encodeURIComponent(id)}`, window.location.origin).href;
   const handleShare = async () => {
+    const url = new URL(`/team/${encodeURIComponent(id)}`, window.location.origin).href;
     try {
       if (navigator.share) await navigator.share({ title: `${name} — IEDC LBSCEK`, url });
       else {
         await navigator.clipboard.writeText(url);
-        setCopied(true);
+        setShareFeedback({ id, copied: true });
       }
     } catch (err) {
-      if (err.name !== "AbortError") setShowLink(true);
+      if (err.name !== "AbortError") setShareFeedback({ id, url });
     }
   };
 
-  if (loading) {
+  if (id && !current) {
     return <ProfileSkeleton compact={Boolean(memberId)} />;
   }
 
-  if (error || !member) {
+  if (!member) {
     return <div className={memberId ? "" : "pt-24"}>
-      <PublicErrorState title="Profile unavailable" message={error || "This member could not be found."} onRetry={() => setRetryNonce(value => value + 1)} />
+      <PublicErrorState title="Profile unavailable" message={current?.error || "This team profile could not be found."}
+        onRetry={current?.retryable ? () => {
+          setProfile(null);
+          setRetryNonce(value => value + 1);
+        } : undefined} />
       {!memberId && <div className="pb-12 text-center"><Link to="/team" className="font-semibold underline">Back to team</Link></div>}
     </div>;
   }
 
-  const name = member.user?.name || "Unknown";
-  const role = member.roleTitle || "Member";
+  const name = String(member.user?.name || member.name || "").trim() || "Unknown";
+  const role = String(member.roleTitle || "").trim() || "Member";
   const year = member.year || "";
-  const membershipId = (member.user?.membershipId || "").toUpperCase();
+  const membershipId = String(member.user?.membershipId || "").toUpperCase();
   const registration = member.user?.registration;
   const department = registration?.department || "";
   const initials = name
-    .split(" ")
+    .split(/\s+/)
     .map((w) => w[0])
     .slice(0, 2)
     .join("");
 
-  const safeHref = (href) =>
-    href ? (href.startsWith("http") ? href : `https://${href}`) : null;
-
   const Heading = memberId ? "h2" : "h1";
   const socials = [
     {
-      href: safeHref(member.linkedin),
+      href: teamSocialUrl(member.linkedin),
       Icon: FaLinkedinIn,
       label: "LinkedIn",
       color: "#0A66C2",
     },
     {
-      href: safeHref(member.github),
+      href: teamSocialUrl(member.github),
       Icon: FaGithub,
       label: "GitHub",
       color: "#1a1a1a",
     },
     {
-      href: safeHref(member.twitter),
+      href: teamSocialUrl(member.twitter),
       Icon: FaTwitter,
       label: "Twitter",
       color: "#1DA1F2",
@@ -158,7 +159,7 @@ const ExecomProfilePage = ({ memberId }) => {
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-900 to-gray-700">
-                      <span className="text-[8rem] font-black text-white/8 select-none leading-none">
+                      <span className="text-6xl sm:text-[8rem] font-black text-white/8 select-none leading-none">
                         {initials}
                       </span>
                     </div>
@@ -167,7 +168,7 @@ const ExecomProfilePage = ({ memberId }) => {
                   <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
                   {/* Year badge */}
                   {year && (
-                    <div className="absolute top-4 left-4 bg-black/50 backdrop-blur-sm px-3 py-1 font-mono text-[10px] text-white uppercase tracking-widest">
+                    <div className="absolute top-4 left-4 max-w-[calc(100%_-_2rem)] truncate bg-black/50 backdrop-blur-sm px-3 py-1 font-mono text-[10px] text-white uppercase tracking-widest">
                       IEDC // {year}
                     </div>
                   )}
@@ -179,29 +180,29 @@ const ExecomProfilePage = ({ memberId }) => {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, delay: 0.15, ease: "easeOut" }}
-                className="flex-1 pt-2 lg:pt-4"
+                className="min-w-0 flex-1 pt-2 lg:pt-4"
               >
                 {/* Label */}
                 <div className="flex items-center gap-3 mb-5">
-                  <div className="w-10 h-[2px] bg-accent" />
-                  <span className="font-mono text-[10px] text-gray-400 uppercase tracking-widest">
+                  <div className="w-10 h-[2px] shrink-0 bg-accent" />
+                  <span className="min-w-0 font-mono text-[10px] text-gray-400 uppercase tracking-widest [overflow-wrap:anywhere]">
                     {year ? `${year} Executive` : "Executive"}
                   </span>
                 </div>
 
                 {/* Name */}
-                <Heading className={`break-words font-black text-text-dark leading-[0.95] tracking-tighter mb-4 ${memberId ? "text-3xl md:text-4xl" : "text-4xl md:text-5xl lg:text-6xl"}`}>
+                <Heading className={`font-black text-text-dark leading-[0.95] tracking-tighter mb-4 [overflow-wrap:anywhere] ${memberId ? "text-3xl md:text-4xl" : "text-4xl md:text-5xl lg:text-6xl"}`}>
                   {name.toUpperCase()}
                 </Heading>
 
                 {/* Role */}
-                <p className="font-mono text-sm text-gray-500 uppercase tracking-widest mb-6">
+                <p className="font-mono text-sm text-gray-500 uppercase tracking-widest mb-6 [overflow-wrap:anywhere]">
                   {role}
                 </p>
 
                 {/* Details grid */}
-                <div className="border-t border-gray-100 pt-6 mb-8">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {(membershipId || department || year) && <div className="border-t border-gray-100 pt-6 mb-8">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 [overflow-wrap:anywhere]">
                     {membershipId && (
                       <div>
                         <p className="font-mono text-[10px] text-gray-400 uppercase tracking-widest mb-1">
@@ -233,7 +234,7 @@ const ExecomProfilePage = ({ memberId }) => {
                       </div>
                     )}
                   </div>
-                </div>
+                </div>}
 
                 {/* Social profiles */}
                 <div className="border-t border-gray-100 pt-6 mb-8">
@@ -272,22 +273,23 @@ const ExecomProfilePage = ({ memberId }) => {
 
                 {/* Share button */}
                 <button
+                  type="button"
                   onClick={handleShare}
                   className="inline-flex items-center gap-2 px-6 py-3 bg-gray-100 hover:bg-gray-200 text-text-dark font-mono text-xs font-bold uppercase tracking-widest transition-colors"
                 >
-                  {copied ? (
+                  {shared?.copied ? (
                     <>
-                      <FaCheck className="text-green-500" />
-                      Link Copied!
+                      <FaCheck aria-hidden="true" className="text-green-500" />
+                      <span role="status">Link Copied!</span>
                     </>
                   ) : (
                     <>
-                      <FaShareAlt />
+                      <FaShareAlt aria-hidden="true" />
                       Share Profile
                     </>
                   )}
                 </button>
-                {showLink && <input aria-label="Profile link" className="mt-2 w-full border border-gray-300 p-2" readOnly value={url} onFocus={e => e.target.select()} />}
+                {shared?.url && <input aria-label="Profile link" className="mt-2 w-full border border-gray-300 p-2" readOnly value={shared.url} onFocus={e => e.target.select()} />}
               </Motion.div>
             </div>
           </div>
