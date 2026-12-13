@@ -91,12 +91,18 @@ const AppContent = () => {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    if (!/^\/forms\/[^/]+\/?$/i.test(pathname)) return;
+    if (!/^\/forms(?:\/|$)/i.test(pathname)) return;
     const robots = document.createElement('meta');
     robots.name = 'robots';
     robots.content = 'noindex';
-    document.head.append(robots);
-    return () => robots.remove();
+    const referrer = document.createElement('meta');
+    referrer.name = 'referrer';
+    referrer.content = 'no-referrer';
+    document.head.append(robots, referrer);
+    return () => {
+      robots.remove();
+      referrer.remove();
+    };
   }, [pathname]);
 
   return (
@@ -115,6 +121,7 @@ const AppContent = () => {
               <Route path="/nexus" element={<CommunitiesPage />} />
               <Route path="/nexus/:id" element={<CommunityPage />} />
               <Route path="/forms/:slug" element={<PublicFormPage />} />
+              <Route path="/forms/:slug/status/:token" element={<PublicFormPage />} />
               <Route path="/register" element={<RegistrationPage />} />
               <Route path="/first-year-representatives" element={<FirstYearRepresentativesPage />} />
               <Route path="/second-year-representatives" element={<SecondYearRepresentativesPage />} />

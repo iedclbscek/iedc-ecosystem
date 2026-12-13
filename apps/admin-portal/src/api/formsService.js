@@ -26,6 +26,10 @@ export async function fetchFormResponses(id, params, signal) {
   return (await api.get(`${base}/${id}/responses`, { params, signal })).data;
 }
 
+export async function reviewFormResponse(id, responseId, status) {
+  return (await api.patch(`${base}/${id}/responses/${responseId}`, { status })).data.response;
+}
+
 export async function downloadFormResponses(id) {
   return (await api.get(`${base}/${id}/responses.csv`, { responseType: 'blob' })).data;
 }

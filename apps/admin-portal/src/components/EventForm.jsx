@@ -60,10 +60,16 @@ export default function EventForm({
   });
   const [formData, setFormData] = useState(initialData);
   const [isUploading, setIsUploading] = useState(false);
+  const [registrationMethod, setRegistrationMethod] = useState('external');
+  const [newRegistrationForm, setNewRegistrationForm] = useState(null);
   const [attempted, setAttempted] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const needsRegistrationForm = mode === 'create' && canManageRegistration && registrationMethod === 'hosted';
+  const selectedRegistrationForm = newRegistrationForm?.clubId === registrationClubId ? newRegistrationForm?.form : null;
+  const missingRegistrationForm = needsRegistrationForm && !selectedRegistrationForm;
+  const registrationError = attempted && missingRegistrationForm ? 'Choose a live IEDC form.' : null;
   const error = attempted ? validateEvent(formData) : null;
-  const dirty = JSON.stringify(formData) !== JSON.stringify(initialData);
+  const dirty = JSON.stringify(formData) !== JSON.stringify(initialData) || needsRegistrationForm;
   const busy = isSubmitting || isUploading || registrationMutation.isPending;
   const selectedIds = formData.coordinatorUserIds ?? [];
   const coordinatorName = coordinatorId => {
@@ -79,7 +85,7 @@ export default function EventForm({
     : EVENT_STATUSES.filter(value => canPublish || value !== 'published');
   const canChangeVisibility = eventType !== 'club' || canPublish || initialStatus !== 'published';
   const isPublic = status === 'published' && visibility === 'public';
-  const submitLabel = mode === 'edit' ? 'Save changes'
+  const submitLabel = saveError?.eventAlreadyCreated ? 'Retry save' : mode === 'edit' ? 'Save changes'
     : status === 'draft' ? 'Save draft' : status === 'published' ? 'Publish event' : 'Create event';
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -98,7 +104,11 @@ export default function EventForm({
       document.getElementById(id + '-' + validationError.field)?.focus();
       return;
     }
-    onSubmit(formData);
+    if (missingRegistrationForm) {
+      document.getElementById(id + '-registration-form')?.focus();
+      return;
+    }
+    onSubmit(formData, needsRegistrationForm ? selectedRegistrationForm.id : null);
   }
 
   function change(field, value) {
@@ -240,6 +250,13 @@ export default function EventForm({
               savedLegacyUrl={initialData.registrationLink}
               onLegacyUrlChange={(value) => change('registrationLink', value)}
               mutation={registrationMutation}
+              newMethod={registrationMethod}
+              onNewMethodChange={setRegistrationMethod}
+              newSelection={selectedRegistrationForm}
+              onNewSelectionChange={(form) => setNewRegistrationForm({ clubId: registrationClubId, form })}
+              selectionError={registrationError}
+              pickerId={id + '-registration-form'}
+              disabled={isSubmitting}
             />}
             <details className="event-editor-extras">
               <summary>
@@ -277,7 +294,7 @@ export default function EventForm({
         </div>
 
         {saveError && !error && <FormAlert className="event-editor-alert">
-          {saveError.response?.data?.message || 'Could not save this event. Your changes are still here. Try again.'}
+          {(saveError.eventAlreadyCreated && saveError.message) || saveError.response?.data?.message || 'Could not save this event. Your changes are still here. Try again.'}
         </FormAlert>}
         <footer className="op-dialog-foot event-editor-actions">
           {onPreview && <button type="button" className="op-secondary" disabled={busy}
@@ -295,7 +312,9 @@ export default function EventForm({
       </form>
       {confirmDiscard && <PortalDialog labelledBy={id + '-discard-title'} onClose={() => setConfirmDiscard(false)}>
         <header className="op-dialog-head"><h2 id={id + '-discard-title'}>Discard event changes?</h2></header>
-        <p className="op-caption p-5">Your unsaved changes will be lost.</p>
+        <p className="op-caption p-5">{saveError?.eventAlreadyCreated
+          ? 'The event already exists. You can continue from the Events list after closing this editor.'
+          : 'Your unsaved changes will be lost.'}</p>
         <footer className="op-dialog-foot">
           <button type="button" className="op-secondary" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
           <button type="button" className="op-danger" onClick={onCancel}>Discard changes</button>

@@ -67,7 +67,7 @@ test("publish writes a versioned snapshot and a stale draft update fails", async
   const update = t.mock.method(Form, "findOneAndUpdate", (query, changes) => {
     if (query.revision !== snapshot.revision) return leanResult(null);
     assert.deepEqual(query, { _id: oid, revision: 2 });
-    assert.deepEqual(changes.$set.publishedDefinition, definition);
+    assert.deepEqual(changes.$set.publishedDefinition, validateDefinition(definition));
     assert.equal(changes.$set.publishedVersion, 4);
     return leanResult({ ...snapshot, ...changes.$set, revision: 3 });
   });
@@ -91,14 +91,22 @@ test("public data omits private metadata and stale or closed writes preserve res
     });
     return { matchedCount: 1 };
   });
+  t.mock.method(FormSubmission.collection, "createIndex", async () => {});
+  t.mock.method(FormSubmission, "countDocuments", async () => 0);
+  t.mock.method(FormSubmission, "findOne", () => ({
+    sort() { return this; }, ...leanResult(null),
+  }));
   const record = t.mock.method(FormSubmission, "create", async (data) => {
     assert.deepEqual(data.definition, definition);
     assert.deepEqual(data.answers, { name: "Ada", interests: ["Arts"] });
   });
 
-  assert.deepEqual((await run(getPublicForm)).body, { form: { slug, version: 2, definition } });
+  const { title, description, fields } = definition;
+  assert.deepEqual((await run(getPublicForm)).body, {
+    form: { slug, version: 2, definition: { title, description, fields, requireApproval: false } },
+  });
   const answers = { name: "Ada", interests: ["Arts"] };
-  assert.equal((await run(submitForm, { body: { version: 1, answers } })).body.code, "FORM_UPDATED");
+  await assert.rejects(run(submitForm, { body: { version: 1, answers } }), { status: 409, code: "FORM_UPDATED" });
   assert.equal((await run(submitForm, { body: { version: 2, answers: {} } })).statusCode, 422);
   assert.equal((await run(submitForm, { body: { version: 2, answers } })).statusCode, 201);
   current.status = "closed";
@@ -115,9 +123,10 @@ test("a publish racing with submission validation rejects the older version", as
     return { matchedCount: 0 };
   });
   const record = t.mock.method(FormSubmission, "create", async () => {});
-  const res = await run(submitForm, { body: { version: 2, answers: { name: "Ada", interests: ["Arts"] } } });
-  assert.equal(res.statusCode, 409);
-  assert.equal(res.body.code, "FORM_UPDATED");
+  await assert.rejects(
+    run(submitForm, { body: { version: 2, answers: { name: "Ada", interests: ["Arts"] } } }),
+    { status: 409, code: "FORM_UPDATED" },
+  );
   assert.equal(record.mock.callCount(), 0);
 });
 
@@ -131,6 +140,26 @@ test("CSV preserves historic labels and neutralizes spreadsheet formulas in all 
   };
   const rows = [];
   for await (const line of formCsvRows([row])) rows.push(line);
-  assert.match(rows[0], /"Field label","Answer"/);
-  assert.equal(rows[1], `"${oid}","2026-12-13T12:00:00.000Z","1","'@title","name","'=Prior ""name""","'  +2+2"\r\n`);
+  assert.match(rows[0], /"Field label","Answer","Status"/);
+  assert.equal(rows[1], `"${oid}","2026-12-13T12:00:00.000Z","1","'@title","name","'=Prior ""name""","'  +2+2","approved"\r\n`);
+});
+
+test("registration settings validate types, Markdown limits and HTTPS destinations", () => {
+  const redirectUrl = "https://example.test/next?q=welcome%20here#group";
+  const successMessage = "**Approved**\n".repeat(100);
+  const valid = validateDefinition({ ...definition, redirectUrl, successMessage, requireApproval: true, capacity: 10 });
+  assert.equal(valid.redirectUrl, redirectUrl);
+  assert.equal(valid.successMessage, successMessage.trim());
+  for (const redirectUrl of [
+    "http://example.test", "/somewhere", "//example.test", "https://@example.test",
+    "https://user:pass@example.test", "https://example.test/a b", "https://example.test/\n",
+    "https://example.test/\u0000", "https://\\example.test", "https://example.test/" + "a".repeat(2048),
+  ]) {
+    assert.throws(() => validateDefinition({ ...definition, redirectUrl }), /HTTPS/);
+  }
+  for (const capacity of [0, 10001, 1.5, "10", false]) {
+    assert.throws(() => validateDefinition({ ...definition, capacity }), /Capacity/);
+  }
+  assert.throws(() => validateDefinition({ ...definition, requireApproval: "true" }), /approval/);
+  assert.throws(() => validateDefinition({ ...definition, successMessage: "a".repeat(2001) }), /2000/);
 });

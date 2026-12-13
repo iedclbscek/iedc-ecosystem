@@ -18,6 +18,20 @@ const text = (value, limit, name) => {
   return value.trim();
 };
 
+function validateRedirectUrl(value) {
+  if (value === "") return value;
+  const authority = typeof value === "string" && /^https:\/\/([^/?#]+)/i.exec(value);
+  if (!authority || authority[1].includes("@") || value.length > 2048 || /[\s\p{Cc}\\]/u.test(value)) {
+    invalid("Redirect URL must be an absolute HTTPS URL without credentials.");
+  }
+  try {
+    new URL(value);
+  } catch {
+    invalid("Redirect URL must be an absolute HTTPS URL without credentials.");
+  }
+  return value;
+}
+
 export function validateDefinition(value, { publish = false } = {}) {
   if (!isFormObject(value) || !Array.isArray(value.fields) || value.fields.length > 30) {
     invalid("A form definition must have an array of up to 30 fields.");
@@ -51,10 +65,18 @@ export function validateDefinition(value, { publish = false } = {}) {
     }
     return { id: field.id, type: field.type, label, helpText, required: field.required, options };
   });
+  const { requireApproval = false, capacity = null, redirectUrl = "" } = value;
+  if (typeof requireApproval !== "boolean") invalid("Require approval must be true or false.");
+  if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 10000)) {
+    invalid("Capacity must be a whole number between 1 and 10000 or null.");
+  }
   return {
     title,
     description: text(value.description, 2000, "Description"),
-    successMessage: text(value.successMessage, 500, "Success message"),
+    successMessage: text(value.successMessage, 2000, "Success message"),
+    requireApproval,
+    capacity,
+    redirectUrl: validateRedirectUrl(redirectUrl),
     fields,
   };
 }

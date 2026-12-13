@@ -1,0 +1,57 @@
+.iedc-form-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.iedc-form-markdown > :where(p, ul, ol, h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+}
+
+.iedc-form-markdown > * + * {
+  margin-block-start: 0.75em;
+}
+
+.iedc-form-markdown > p {
+  white-space: pre-line;
+}
+
+.iedc-form-markdown > :where(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.iedc-form-markdown > ul {
+  list-style: disc outside;
+}
+
+.iedc-form-markdown > ol {
+  list-style: decimal outside;
+}
+
+.iedc-form-markdown > :where(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.iedc-form-markdown > :where(h1, h2) {
+  font-size: 1.25em;
+}
+
+.iedc-form-markdown > :where(h3, h4, h5, h6) {
+  font-size: 1.08em;
+}
+
+.iedc-form-markdown a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.iedc-form-markdown a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.iedc-form-markdown code {
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+}

@@ -7,10 +7,12 @@ import { CSS } from '@dnd-kit/utilities';
 import { ArrowDown, ArrowLeft, ArrowUp, ClipboardCopy, ExternalLink, Eye, GripVertical, Plus, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import FormFields from '../../../../../shared/FormFields.jsx';
+import FormMarkdown from '../../../../../shared/FormMarkdown.jsx';
 import { changeFormStatus, fetchForm, saveForm } from '../../api/formsService';
 import FormAlert from '../../components/FormAlert';
 import PageSkeleton from '../../components/PageSkeleton';
 import PortalDialog from '../../components/PortalDialog';
+import FormsMarkdownEditor from './FormsMarkdownEditor';
 import { FormsLoadError, FormStatus } from './FormsUI';
 import { errorMessage, publicFormUrl } from './formsUtils';
 
@@ -19,6 +21,14 @@ const types = {
   number: 'Number', date: 'Date', select: 'Dropdown', radio: 'Single choice', checkbox: 'Multiple choice',
 };
 const choiceTypes = new Set(['select', 'radio', 'checkbox']);
+
+function FormSwitch({ label, checked, onChange }) {
+  return <label className="forms-switch">
+    <input type="checkbox" role="switch" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    <span className="forms-switch-track" aria-hidden="true" />
+    {label}
+  </label>;
+}
 
 function FieldEditor({ field, index, count, disabled, update, move, remove }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
@@ -59,7 +69,7 @@ function FieldEditor({ field, index, count, disabled, update, move, remove }) {
         </div>)}
         <button type="button" className="op-secondary" disabled={field.options.length >= 30} onClick={() => update({ options: [...field.options, ''] })}><Plus size={15} /> Add option</button>
       </div>}
-      <label className="forms-check"><input type="checkbox" checked={field.required} onChange={(event) => update({ required: event.target.checked })} /> Required</label>
+      <FormSwitch label="Required" checked={field.required} onChange={(required) => update({ required })} />
     </fieldset>
   </li>;
 }
@@ -90,10 +100,13 @@ function Preview({ definition, onClose }) {
     }}>
       <h3>{preview.title || 'Untitled form'}</h3>
       {submitted ? <>
-        <p role="status">{preview.successMessage || 'Thank you for your response.'}</p>
+        <div role="status">
+          {preview.requireApproval ? <p>Your registration is pending approval.</p>
+            : <FormMarkdown text={preview.successMessage || 'Thank you for your response.'} className="forms-markdown" />}
+        </div>
         <button type="button" className="op-secondary" onClick={() => setSubmitted(false)}>Back to preview</button>
       </> : <>
-        {preview.description && <p>{preview.description}</p>}
+        {preview.description && <FormMarkdown text={preview.description} className="forms-markdown" />}
         <FormFields definition={preview} answers={answers} errors={errors} onChange={(id, value) => {
           setAnswers((previous) => ({ ...previous, [id]: value }));
           setErrors((previous) => ({ ...previous, [id]: undefined }));
@@ -128,6 +141,25 @@ function publishProblem(definition) {
     }
   }
   return '';
+}
+
+function registrationProblem({ capacity, redirectUrl }) {
+  if (capacity != null && capacity !== '' && (!/^[0-9]+$/.test(capacity) || Number(capacity) < 1 || Number(capacity) > 10000)) {
+    return 'Enter a capacity from 1 to 10,000, or leave it blank for unlimited registration.';
+  }
+  if (!redirectUrl) return '';
+  const invalidUrl = 'Enter a complete HTTPS redirect URL without spaces or credentials.';
+  const hasControlCharacter = [...redirectUrl].some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  });
+  if (!/^https:\/\//i.test(redirectUrl) || /\s/.test(redirectUrl) || hasControlCharacter) return invalidUrl;
+  try {
+    const url = new URL(redirectUrl);
+    return url.username || url.password ? invalidUrl : '';
+  } catch {
+    return invalidUrl;
+  }
 }
 
 function Editor({ initial }) {
@@ -185,8 +217,8 @@ function Editor({ initial }) {
 
   async function perform(action) {
     if (lock.current) return;
-    if (action === 'publish') {
-      const problem = publishProblem(draft);
+    if (action === 'save' || action === 'publish') {
+      const problem = registrationProblem(draft) || (action === 'publish' && publishProblem(draft));
       if (problem) {
         setError({ message: problem });
         return;
@@ -202,7 +234,12 @@ function Editor({ initial }) {
         return;
       }
       if (action === 'save' || (action === 'publish' && dirty)) {
-        current = await saveForm(record.id, record.revision, draft);
+        current = await saveForm(record.id, record.revision, {
+          ...draft,
+          requireApproval: Boolean(draft.requireApproval),
+          capacity: draft.capacity == null || draft.capacity === '' ? null : Number(draft.capacity),
+          redirectUrl: draft.redirectUrl || '',
+        });
         accept(current);
       }
       if (action !== 'save') accept(await changeFormStatus(record.id, current.revision, action), action === 'close' && dirty);
@@ -277,8 +314,29 @@ function Editor({ initial }) {
       <header className="op-card-head"><h2 id="form-details-heading">Form details</h2></header>
       <fieldset className="forms-settings" disabled={busy}>
         <label className="op-field">Title<input value={draft.title} maxLength={160} onChange={(event) => edit(() => ({ title: event.target.value }))} /></label>
-        <label className="op-field">Description<textarea rows={3} value={draft.description} maxLength={2000} onChange={(event) => edit(() => ({ description: event.target.value }))} /></label>
-        <label className="op-field">Confirmation message<textarea rows={2} value={draft.successMessage} maxLength={500} onChange={(event) => edit(() => ({ successMessage: event.target.value }))} /></label>
+        <FormsMarkdownEditor label="Description" value={draft.description} onChange={(description) => edit(() => ({ description }))} />
+        <FormsMarkdownEditor label="Confirmation message" value={draft.successMessage} onChange={(successMessage) => edit(() => ({ successMessage }))} />
+      </fieldset>
+    </section>
+    <section className="op-card" aria-labelledby="registration-settings-heading">
+      <header className="op-card-head"><h2 id="registration-settings-heading">Registration settings</h2></header>
+      <fieldset className="forms-settings forms-registration" disabled={busy}>
+        <div className="forms-registration-approval">
+          <FormSwitch label="Require approval" checked={Boolean(draft.requireApproval)} onChange={(requireApproval) => edit(() => ({ requireApproval }))} />
+          <p>Review pending registrations from the Responses page.</p>
+        </div>
+        <div className="forms-registration-inputs">
+          <label className="op-field">Capacity
+            <input inputMode="numeric" value={draft.capacity ?? ''} maxLength={5} placeholder="Unlimited"
+              aria-describedby="registration-capacity-help" onChange={(event) => edit(() => ({ capacity: event.target.value }))} />
+            <span className="forms-field-help" id="registration-capacity-help">Maximum approved registrations. Leave blank for unlimited.</span>
+          </label>
+          <label className="op-field">Redirect URL
+            <input type="url" value={draft.redirectUrl ?? ''} placeholder="https://chat.whatsapp.com/…"
+              aria-describedby="registration-redirect-help" onChange={(event) => edit(() => ({ redirectUrl: event.target.value }))} />
+            <span className="forms-field-help" id="registration-redirect-help">Optional HTTPS link after an approved registration.</span>
+          </label>
+        </div>
       </fieldset>
     </section>
     <section className="forms-questions" aria-labelledby="forms-questions-heading">

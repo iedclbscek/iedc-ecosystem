@@ -17,6 +17,9 @@ export const definitionSchema = new Schema({
   title: String,
   description: String,
   successMessage: String,
+  requireApproval: { type: Boolean, default: false },
+  capacity: { type: Number, default: null },
+  redirectUrl: { type: String, default: "" },
   fields: [fieldSchema],
 }, { _id: false });
 

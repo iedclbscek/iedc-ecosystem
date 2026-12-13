@@ -5,6 +5,7 @@ async function requestForm(slug, suffix, options) {
     ...options,
     cache: 'no-store',
     credentials: 'omit',
+    referrerPolicy: 'no-referrer',
   });
   let data;
   try {
@@ -39,5 +40,13 @@ export async function submitPublicForm(slug, { version, answers }, signal) {
     signal,
   });
   if (data?.success !== true) throw new Error('Invalid submission response.');
+  if (data.status === 'pending' && typeof data.receiptToken === 'string' && data.receiptToken) return data;
+  if (data.status === 'approved' || data.status === undefined) return { ...data, status: 'approved' };
+  throw new Error('Invalid submission response.');
+}
+
+export async function getPublicFormReceipt(slug, token, signal) {
+  const data = await requestForm(slug, `/receipts/${encodeURIComponent(token)}`, { signal });
+  if (!['pending', 'approved', 'declined'].includes(data?.status)) throw new Error('Invalid receipt response.');
   return data;
 }

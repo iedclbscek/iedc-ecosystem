@@ -1,6 +1,6 @@
 import FormAlert from '../components/FormAlert';
 import PortalDialog from '../components/PortalDialog';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -26,8 +26,81 @@ import {
   userDirectoryQuery,
 } from '../api/adminService';
 import { me } from '../api/authService';
+import { fetchEventRegistration, updateEventRegistration } from '../api/formsService';
 import { useViewMode } from '../context/ViewModeContext';
 import { getWorkspaceAccess, hasWorkspacePermission, normalizePortalRole } from '../utils/authorization';
+
+function useCreateEventWithRegistration({ create, update, eventIdentity, invalidateEvent, onSuccess }) {
+  const queryClient = useQueryClient();
+  const savedDraft = useRef(null);
+  const mutation = useMutation({
+    mutationFn: async ({ formId, ...event }) => {
+      let draft = savedDraft.current;
+      if (!formId && !draft) return create(event);
+
+      if (!draft) {
+        const initialEvent = { ...event, status: 'draft' };
+        const { event: created } = await create(initialEvent);
+        const id = created._id;
+        draft = { id, identity: eventIdentity(id, event), initialEvent, attemptedFormId: null, updateAttempted: false };
+        savedDraft.current = draft;
+        invalidateEvent(draft.identity);
+      }
+
+      let step = 'registration';
+      try {
+        if (draft.updateAttempted && formId !== draft.attemptedFormId) {
+          // A failed final update may have reached the server. Draft it again before changing its signup.
+          await update({ ...draft.identity, status: 'draft' });
+        }
+        const attached = draft.attemptedFormId ? await fetchEventRegistration(draft.id) : null;
+        if (attached && attached.id !== formId) {
+          // Only undo a link this creation flow attempted. Leave independently attached forms alone.
+          if (attached.id !== draft.attemptedFormId) {
+            throw new Error('Another form was attached. Open the saved event to review its registration.');
+          }
+          await updateEventRegistration(draft.id, null, attached.id);
+        }
+        if (formId && attached?.id !== formId) {
+          draft.attemptedFormId = formId;
+          await updateEventRegistration(draft.id, formId, null);
+        }
+        queryClient.invalidateQueries({ queryKey: ['forms'] });
+        queryClient.invalidateQueries({ queryKey: ['event-registration', draft.id] });
+
+        step = 'event';
+        if (draft.updateAttempted || JSON.stringify(event) !== JSON.stringify(draft.initialEvent)) {
+          draft.updateAttempted = true;
+          return await update({ ...event, ...draft.identity });
+        }
+        return { event: { _id: draft.id } };
+      } catch (error) {
+        queryClient.invalidateQueries({ queryKey: ['forms', 'event-picker'] });
+        invalidateEvent(draft.identity);
+        const detail = error.response?.data?.message;
+        const message = step === 'registration'
+          ? 'The event already exists. Registration could not be saved. Review your selection and try again.'
+          : 'The event already exists and registration was saved. The final event update could not be confirmed. Retry to finish saving.';
+        const failure = new Error(detail ? message + ' ' + detail : message);
+        failure.eventAlreadyCreated = true;
+        throw failure;
+      }
+    },
+    onSuccess: (_, event) => {
+      invalidateEvent(savedDraft.current?.identity ?? event);
+      savedDraft.current = null;
+      onSuccess();
+    },
+  });
+
+  return {
+    ...mutation,
+    reset: () => {
+      savedDraft.current = null;
+      mutation.reset();
+    },
+  };
+}
 
 const toDatetimeLocalValue = (value) => {
   if (!value) return '';
@@ -309,12 +382,16 @@ function ClubsEvents({ tabs }) {
     onError: (err) => toast.error(err?.response?.data?.message || 'Failed to delete club'),
   });
 
-  const createEventMutation = useMutation({
-    mutationFn: createClubEvent,
-    onSuccess: (_, { clubId }) => {
-      toast.success('Event created');
+  const createEventMutation = useCreateEventWithRegistration({
+    create: createClubEvent,
+    update: updateClubEvent,
+    eventIdentity: (id, event) => ({ eventId: id, clubId: event.clubId }),
+    invalidateEvent: ({ clubId }) => {
       queryClient.invalidateQueries({ queryKey: ['clubEvents', clubId] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
+    },
+    onSuccess: () => {
+      toast.success('Event created');
       setIsCreateEventOpen(false);
       setCreateEventForm({
         title: '',
@@ -1020,13 +1097,15 @@ function ClubsEvents({ tabs }) {
           saveError={createEventMutation.error}
           canPublish={canPublishEvents}
           canManageRegistration={isAdmin}
-          onSubmit={(data) => {
+          registrationClubId={selectedClubId}
+          onSubmit={(data, formId) => {
             if (!canEditEvents || (data.status === 'published' && !canPublishEvents)) {
               toast.error('You do not have permission to save this event status');
               return;
             }
 
             createEventMutation.mutate({
+              formId,
               clubId: selectedClubId,
               title: data.title.trim(),
               description: data.description,
@@ -1060,7 +1139,7 @@ function ClubsEvents({ tabs }) {
           clubId={selectedClubId}
           initialData={editEventForm}
           registrationEventId={eventEditing?._id}
-          registrationClubId={eventEditing?.club?._id ?? eventEditing?.club}
+          registrationClubId={eventEditing?.club?._id ?? eventEditing?.club ?? selectedClubId}
           coordinators={users}
           coordinatorNotice={directoryNotice}
           isSubmitting={updateEventMutation.isPending}
@@ -1172,12 +1251,16 @@ function LegacyEvents({ tabs }) {
     ? <p className="op-caption" role="status">Loading users…</p>
     : usersError ? <FormAlert>Could not load the full user directory. <button type="button" onClick={() => retryUsers()}>Try again</button></FormAlert> : null);
 
-  const createMutation = useMutation({
-    mutationFn: createEvent,
-    onSuccess: () => {
-      toast.success('Event created');
+  const createMutation = useCreateEventWithRegistration({
+    create: createEvent,
+    update: updateEvent,
+    eventIdentity: (id) => ({ id }),
+    invalidateEvent: () => {
       queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
+    },
+    onSuccess: () => {
+      toast.success('Event created');
       setIsCreateOpen(false);
       setCreateForm({
         title: '',
@@ -1386,8 +1469,9 @@ function LegacyEvents({ tabs }) {
           coordinatorNotice={coordinatorNotice}
           isSubmitting={createMutation.isPending}
           saveError={createMutation.error}
-          onSubmit={(data) => {
+          onSubmit={(data, formId) => {
             createMutation.mutate({
+              formId,
               title: data.title.trim(),
               description: data.description,
               shortDescription: data.shortDescription,

@@ -1,9 +1,10 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import Club from "../models/Club.js";
 import Event from "../models/Event.js";
 import Form, { DEFAULT_FORM_SUCCESS_MESSAGE } from "../models/Form.js";
 import FormSubmission from "../models/FormSubmission.js";
+import { approvedStatus, assertFormCapacity, writeConfirmedResponse } from "../utils/formCapacity.js";
 import { formCsvRows } from "../utils/formCsv.js";
 import { validateAnswers, validateDefinition } from "../utils/formValidation.js";
 import { isHostedEventOpen, matchesEventOwner } from "../utils/hostedEventRegistration.js";
@@ -14,14 +15,25 @@ const validId = (value) => typeof value === "string" && OBJECT_ID.test(value);
 const EVENT_REGISTRATION_FIELDS = "scope club status visibility endAt endDate startAt startDate date";
 const SLUG = /^form-[a-f0-9]{24}$/;
 const SUBMISSION_ORDER = { submittedAt: -1, _id: -1 };
+const RESPONSE_STATUSES = new Set(["approved", "pending", "declined"]);
+const RECEIPT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const FORM_STATUSES = new Set(["draft", "live", "closed"]);
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const formMissing = () => httpError(404, "Form not found.");
 const formConflict = () => httpError(409, "The form changed. Reload it and try again.");
 const formClosed = () => httpError(410, "This form is closed.");
-const staleForm = (res) => res.status(409).json({
-  code: "FORM_UPDATED", message: "This form was updated. Review the latest version and try again.",
+const staleForm = () => Object.assign(
+  httpError(409, "This form was updated. Review the latest version and try again."),
+  { code: "FORM_UPDATED" },
+);
+const receiptHash = (token) => createHash("sha256").update(token).digest("hex");
+const responseView = ({ _id, version, submittedAt, definition, answers, status }) => ({
+  id: String(_id), version, submittedAt, definition, answers, status: status ?? "approved",
+});
+const confirmation = ({ successMessage, redirectUrl }) => ({
+  message: successMessage || DEFAULT_FORM_SUCCESS_MESSAGE,
+  ...(redirectUrl ? { redirectUrl } : {}),
 });
 
 const adminView = (form, count = 0) => ({
@@ -83,9 +95,12 @@ export async function listForms(req, res) {
     if (!FORM_STATUSES.has(req.query.status)) throw httpError(400, "Invalid form status filter.");
     filter.status = req.query.status;
   }
-  if (req.query.forEvent !== undefined) {
-    if (!validId(req.query.forEvent)) throw httpError(400, "Invalid event filter.");
-    filter.$and = [{ $or: [{ eventId: null }, { eventId: req.query.forEvent }] }];
+  const { forEvent } = req.query;
+  if (forEvent === "new") {
+    filter.eventId = null;
+  } else if (forEvent !== undefined) {
+    if (!validId(forEvent)) throw httpError(400, "Invalid event filter.");
+    filter.$and = [{ $or: [{ eventId: null }, { eventId: forEvent }] }];
   }
   const meta = await paginate(req.query, Form.countDocuments(filter));
   const forms = await Form.find(filter).select("-publishedDefinition -intakeSequence")
@@ -112,9 +127,9 @@ export async function getForm(req, res) {
   return res.json({ form: await withCount(await readForm(formId(req))) });
 }
 
-async function updateRevision(id, revision, changes) {
+async function updateRevision(id, revision, changes, guard = {}) {
   const form = await Form.findOneAndUpdate(
-    { _id: id, revision },
+    { _id: id, revision, ...guard },
     { $set: changes, $inc: { revision: 1 } },
     { new: true, runValidators: true },
   ).select("-publishedDefinition -intakeSequence").lean();
@@ -138,11 +153,20 @@ export async function publishForm(req, res) {
   const current = await readForm(id);
   if (current.revision !== revision) throw formConflict();
   const definition = validateDefinition(current.draft, { publish: true });
+  let guard;
+  if (definition.capacity !== null) {
+    const { intakeSequence } = await Form.findById(id).select("intakeSequence").lean() ?? {};
+    guard = { intakeSequence: intakeSequence ?? { $exists: false } };
+    const approvedCount = await FormSubmission.countDocuments({ formId: id, status: approvedStatus });
+    if (approvedCount > definition.capacity) {
+      throw httpError(409, "Capacity cannot be below the number of approved responses.");
+    }
+  }
   const form = await updateRevision(id, revision, {
     publishedDefinition: definition,
     publishedVersion: (current.publishedVersion ?? 0) + 1,
     status: "live",
-  });
+  }, guard);
   return res.json({ form });
 }
 
@@ -158,13 +182,77 @@ export async function closeForm(req, res) {
 export async function listFormResponses(req, res) {
   const form = await readForm(formId(req));
   const filter = { formId: form._id };
-  const meta = await paginate(req.query, FormSubmission.countDocuments(filter));
+  const { status } = req.query;
+  if (status !== undefined) {
+    if (!RESPONSE_STATUSES.has(status)) throw httpError(400, "Invalid response status filter.");
+    filter.status = status === "approved" ? approvedStatus : status;
+  }
+  const [meta, approvedCount] = await Promise.all([
+    paginate(req.query, FormSubmission.countDocuments(filter)),
+    FormSubmission.countDocuments({ formId: form._id, status: approvedStatus }),
+  ]);
   const records = await FormSubmission.find(filter).sort(SUBMISSION_ORDER)
     .skip((meta.page - 1) * meta.limit).limit(meta.limit).lean();
-  const responses = records.map(({ _id, version, submittedAt, definition, answers }) => ({
-    id: String(_id), version, submittedAt, definition, answers,
-  }));
-  return res.json({ responses, ...meta });
+  return res.json({ responses: records.map(responseView), approvedCount, ...meta });
+}
+
+export async function reviewFormResponse(req, res) {
+  const { responseId } = req.params;
+  const id = formId(req);
+  const { status } = req.body ?? {};
+  if (status !== "approved" && status !== "declined") {
+    throw httpError(400, "Choose approved or declined.");
+  }
+  const filter = { formId: id, _id: responseId };
+  const readResponse = async () => {
+    if (!validId(responseId)) throw httpError(404, "Response not found.");
+    const response = await FormSubmission.findOne(filter).lean();
+    if (!response) throw httpError(404, "Response not found.");
+    const current = response.status ?? "approved";
+    if (current !== "pending" && current !== status) {
+      throw httpError(409, "This response has already been reviewed.");
+    }
+    return response;
+  };
+  const initial = await readResponse();
+  if (initial.status !== "pending") return res.json({ response: responseView(initial) });
+
+  const finalize = async (seatOrdinal) => FormSubmission.findOneAndUpdate(
+    { ...filter, status: "pending" },
+    { $set: { status, ...(seatOrdinal === undefined ? {} : { seatOrdinal }) } },
+    { new: true, runValidators: true },
+  ).lean();
+
+  let response;
+  if (status === "declined") {
+    response = await finalize();
+  } else {
+    const admitApproval = async () => {
+      const form = await Form.findById(id).select("publishedDefinition.capacity publishedVersion").lean();
+      if (!form?.publishedVersion) throw formMissing();
+      const admitted = await Form.updateOne(
+        { _id: id, publishedVersion: form.publishedVersion },
+        { $inc: { intakeSequence: 1 } },
+        { timestamps: false },
+      );
+      if (!admitted.matchedCount) throw formConflict();
+      return form.publishedDefinition.capacity ?? null;
+    };
+    try {
+      response = await writeConfirmedResponse(id, await admitApproval(), finalize, async () => {
+        const current = await readResponse();
+        return current.status === "pending"
+          ? { capacity: await admitApproval() }
+          : { finalized: true, response: current };
+      });
+    } catch (error) {
+      if (error.code !== "FORM_FULL") throw error;
+      const current = await readResponse();
+      if (current.status === "pending") throw error;
+      response = current;
+    }
+  }
+  return res.json({ response: responseView(response ?? await readResponse()) });
 }
 
 export async function exportFormResponses(req, res) {
@@ -244,30 +332,56 @@ export async function setEventRegistration(req, res) {
   }
 }
 
-async function publicForm(slug) {
+async function readPublishedForm(slug) {
   if (!SLUG.test(slug)) throw formMissing();
   const form = await Form.findOne({ slug })
     .select("slug status publishedDefinition publishedVersion clubId eventId eventRegistration").lean();
   if (!form?.publishedVersion) throw formMissing();
-  if (form.status !== "live") throw formClosed();
-  if (form.eventId) {
-    if (!form.eventRegistration) throw formClosed();
-    const event = await Event.findById(form.eventId).select(EVENT_REGISTRATION_FIELDS).lean();
-    if (!isHostedEventOpen(form, event)) throw formClosed();
-  }
+  return form;
+}
+
+async function hasPublicEvent(form) {
+  if (!form.eventId) return true;
+  if (!form.eventRegistration) return false;
+  const event = await Event.findById(form.eventId).select(EVENT_REGISTRATION_FIELDS).lean();
+  return isHostedEventOpen({ ...form, status: "live" }, event);
+}
+
+async function publicForm(slug) {
+  const form = await readPublishedForm(slug);
+  if (form.status !== "live" || !await hasPublicEvent(form)) throw formClosed();
   return form;
 }
 
 export async function getPublicForm(req, res) {
-  const { slug, publishedVersion, publishedDefinition } = await publicForm(req.params.slug);
-  return res.json({ form: { slug, version: publishedVersion, definition: publishedDefinition } });
+  const { _id, slug, publishedVersion, publishedDefinition } = await publicForm(req.params.slug);
+  await assertFormCapacity(_id, publishedDefinition.capacity);
+  const { title, description, fields, requireApproval = false } = publishedDefinition;
+  return res.json({
+    form: { slug, version: publishedVersion, definition: { title, description, fields, requireApproval } },
+  });
+}
+
+export async function getPublicFormReceipt(req, res) {
+  const { slug, token } = req.params;
+  if (!RECEIPT_TOKEN.test(token)) throw httpError(404, "Receipt not found.");
+  const form = await readPublishedForm(slug);
+  const response = await FormSubmission.findOne({ formId: form._id, receiptHash: receiptHash(token) })
+    .select("status definition.successMessage definition.redirectUrl").lean();
+  if (!response) throw httpError(404, "Receipt not found.");
+  if (response.status === "approved" && await hasPublicEvent(form)) {
+    return res.json({ status: response.status, ...confirmation(response.definition) });
+  }
+  return res.json({ status: response.status });
 }
 
 export async function submitForm(req, res) {
   const form = await publicForm(req.params.slug);
   const { version, answers } = req.body ?? {};
   if (!Number.isSafeInteger(version) || version < 1) throw httpError(400, "A valid form version is required.");
-  if (form.publishedVersion !== version) return staleForm(res);
+  if (form.publishedVersion !== version) throw staleForm();
+  const { capacity, requireApproval } = form.publishedDefinition;
+  await assertFormCapacity(form._id, capacity);
 
   const validated = validateAnswers(form.publishedDefinition, answers);
   if (validated.malformed || Object.keys(validated.errors).length) {
@@ -289,12 +403,24 @@ export async function submitForm(req, res) {
   );
   if (!admitted.matchedCount) {
     await publicForm(req.params.slug);
-    return staleForm(res);
+    throw staleForm();
   }
-  await FormSubmission.create({
+  const data = {
     formId: form._id, version, definition: form.publishedDefinition, answers: { ...validated.answers },
-  });
-  return res.status(201).json({
-    success: true, message: form.publishedDefinition.successMessage || DEFAULT_FORM_SUCCESS_MESSAGE,
-  });
+  };
+  if (requireApproval) {
+    await assertFormCapacity(form._id, capacity);
+    const receiptToken = randomBytes(32).toString("base64url");
+    await FormSubmission.create({ ...data, status: "pending", receiptHash: receiptHash(receiptToken) });
+    return res.status(201).json({ success: true, status: "pending", receiptToken });
+  }
+  await writeConfirmedResponse(form._id, capacity,
+    (seatOrdinal) => FormSubmission.create({ ...data, status: "approved", seatOrdinal }),
+    async () => {
+      const current = await publicForm(req.params.slug);
+      if (current.publishedVersion !== version) throw staleForm();
+      return { capacity: current.publishedDefinition.capacity };
+    },
+  );
+  return res.status(201).json({ success: true, status: "approved", ...confirmation(form.publishedDefinition) });
 }

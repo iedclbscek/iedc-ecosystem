@@ -1,67 +1,17 @@
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ListChecks, Search } from 'lucide-react';
-import { fetchEventRegistration, fetchForms } from '../api/formsService';
+import { ListChecks } from 'lucide-react';
+import { fetchEventRegistration } from '../api/formsService';
+import EventRegistrationFormPicker from './EventRegistrationFormPicker';
 import FormAlert from './FormAlert';
 import './event-registration-settings.css';
 
-function FormPicker({ clubId, eventId, mutation, onSaved }) {
-  const [input, setInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState(null);
-  const query = useQuery({
-    queryKey: ['forms', 'event-picker', clubId, eventId, search, page],
-    queryFn: ({ signal }) => fetchForms({
-      clubId: clubId || 'organization', forEvent: eventId, status: 'live', page, limit: 10, search,
-    }, signal),
-    retry: false,
-    staleTime: 0,
-  });
-  const forms = (query.data?.forms ?? []).filter((form) => !form.eventId || form.eventId === eventId);
-
-  function applySearch() {
-    setSearch(input.trim());
-    setPage(1);
-  }
-
-  return <div className="event-registration-group">
-    <div className="event-registration-search">
-      <label className="op-field">Find a live form
-        <input type="search" value={input} maxLength={160} placeholder="Search by title" disabled={mutation.isPending}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); applySearch(); } }} />
-      </label>
-      <button type="button" className="op-secondary" disabled={mutation.isPending} onClick={applySearch}><Search size={15} /> Search</button>
-    </div>
-    {query.isPending && <p className="op-caption" role="status">Looking for live forms…</p>}
-    {query.isError && <FormAlert>Could not load eligible forms. <button type="button" className="event-registration-link" onClick={() => query.refetch()}>Try again</button></FormAlert>}
-    {forms.length > 0 && <label className="op-field">Live forms in this workspace
-      <select value={forms.some((form) => form.id === selected?.id) ? selected.id : ''} disabled={mutation.isPending}
-        onChange={(event) => setSelected(forms.find((form) => form.id === event.target.value) || null)}>
-        <option value="">Choose a form</option>
-        {forms.map((form) => <option key={form.id} value={form.id}>{form.draft.title || 'Untitled form'}</option>)}
-      </select>
-    </label>}
-    {query.isSuccess && !forms.length && <p className="op-caption">{search ? 'No eligible forms match your search.' : 'There are no eligible live forms in this workspace.'} <a className="event-registration-link" href="/forms" target="_blank" rel="noreferrer">Manage forms</a></p>}
-    {query.data?.totalPages > 1 && <nav className="event-registration-actions" aria-label="Eligible form pages">
-      <button type="button" className="op-secondary" disabled={page <= 1 || mutation.isPending} onClick={() => setPage(page - 1)}>Previous</button>
-      <span className="op-caption">Page {page} of {query.data.totalPages}</span>
-      <button type="button" className="op-secondary" disabled={page >= query.data.totalPages || mutation.isPending} onClick={() => setPage(page + 1)}>Next</button>
-    </nav>}
-    {selected && <p className="op-caption">Selected form <strong>{selected.draft.title || 'Untitled form'}</strong></p>}
-    <button type="button" className="op-secondary" disabled={!selected || query.isError || mutation.isPending}
-      onClick={() => mutation.mutate({ formId: selected.id, expectedFormId: null }, { onSuccess: onSaved })}>
-      {mutation.isPending ? 'Linking…' : 'Link IEDC form'}
-    </button>
-  </div>;
-}
-
-export default function EventRegistrationSettings({ eventId, clubId, legacyUrl, savedLegacyUrl, onLegacyUrlChange, mutation }) {
+export default function EventRegistrationSettings({ eventId, clubId, legacyUrl, savedLegacyUrl, onLegacyUrlChange, mutation, newMethod, onNewMethodChange, newSelection, onNewSelectionChange, selectionError, pickerId, disabled }) {
   const headingId = useId();
   const [view, setView] = useState(null);
   const [confirmDetach, setConfirmDetach] = useState(false);
   const [message, setMessage] = useState('');
+  const [selected, setSelected] = useState(null);
   const query = useQuery({
     queryKey: ['event-registration', eventId],
     queryFn: ({ signal }) => fetchEventRegistration(eventId, signal),
@@ -70,13 +20,17 @@ export default function EventRegistrationSettings({ eventId, clubId, legacyUrl, 
     staleTime: 0,
   });
   const attached = query.data;
-  const activeView = view || (attached ? 'hosted' : 'external');
+  const activeView = eventId ? view || (attached ? 'hosted' : 'external') : newMethod;
   const settled = !eventId || query.isSuccess;
   const currentMethod = attached ? 'IEDC form' : 'External link';
   const error = mutation.error;
   const conflict = error?.response?.status === 409;
 
   function selectView(next) {
+    if (!eventId) {
+      onNewMethodChange(next);
+      return;
+    }
     setView(next);
     setConfirmDetach(false);
     setMessage('');
@@ -86,6 +40,7 @@ export default function EventRegistrationSettings({ eventId, clubId, legacyUrl, 
   function saved(form) {
     setView(null);
     setConfirmDetach(false);
+    setSelected(null);
     setMessage(form ? 'IEDC form linked.' : 'IEDC form detached.');
   }
 
@@ -95,7 +50,6 @@ export default function EventRegistrationSettings({ eventId, clubId, legacyUrl, 
       <button type="button" className="op-tab" aria-pressed={activeView === 'external'} disabled={!settled || mutation.isPending} onClick={() => selectView('external')}>External link</button>
       <button type="button" className="op-tab" aria-pressed={activeView === 'hosted'} disabled={!settled || mutation.isPending} onClick={() => selectView('hosted')}>IEDC form</button>
     </div>
-    {!eventId && <p className="op-caption">Save the event first, then reopen it to link an IEDC form.</p>}
     {eventId && settled && <p className="op-caption">Current method <strong>{currentMethod}</strong></p>}
     {eventId && query.isPending && <p className="op-caption" role="status">Loading registration settings…</p>}
     {query.isError && <FormAlert>Could not load the current registration method. <button type="button" className="event-registration-link" onClick={() => query.refetch()}>Try again</button></FormAlert>}
@@ -124,6 +78,11 @@ export default function EventRegistrationSettings({ eventId, clubId, legacyUrl, 
         </> : <button type="button" className="op-secondary" disabled={mutation.isPending || !settled} onClick={() => setConfirmDetach(true)}>Switch to external link</button>}
       </>}
     </div>}
+    {activeView === 'hosted' && !eventId && <div className="event-registration-group">
+      <EventRegistrationFormPicker key={clubId} clubId={clubId} selected={newSelection} onSelect={onNewSelectionChange}
+        inputId={pickerId} error={selectionError} disabled={disabled} />
+      <p className="op-caption">The selected form will be linked when you save the event.</p>
+    </div>}
     {activeView === 'hosted' && eventId && (attached ? <div className="event-registration-group">
         <p className="event-registration-current"><strong>{attached.draft.title || 'Untitled form'}</strong><span>{attached.status === 'closed' ? 'Closed' : 'Live'}</span></p>
         <p className="op-caption">{attached.status === 'closed'
@@ -132,7 +91,14 @@ export default function EventRegistrationSettings({ eventId, clubId, legacyUrl, 
         <a className="event-registration-link" href={`/forms/${attached.id}`} target="_blank" rel="noreferrer">Manage linked form</a>
       </div> : settled && <>
         <p className="op-caption">Linking takes effect immediately and pauses the external registration link. Only live forms in this workspace can be linked.</p>
-        <FormPicker clubId={clubId} eventId={eventId} mutation={mutation} onSaved={saved} />
+        <div className="event-registration-group">
+          <EventRegistrationFormPicker clubId={clubId} eventId={eventId} selected={selected} onSelect={setSelected}
+            disabled={mutation.isPending} />
+          <button type="button" className="op-secondary" disabled={!selected || mutation.isPending}
+            onClick={() => mutation.mutate({ formId: selected.id, expectedFormId: null }, { onSuccess: saved })}>
+            {mutation.isPending ? 'Linking…' : 'Link IEDC form'}
+          </button>
+        </div>
       </>)}
   </section>;
 }

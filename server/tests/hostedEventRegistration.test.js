@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import test from "node:test";
 import express from "express";
-import { getEventRegistration, getPublicForm, setEventRegistration, submitForm } from "../controllers/formController.js";
+import { getEventRegistration, getPublicForm, listForms, setEventRegistration, submitForm } from "../controllers/formController.js";
 import Event from "../models/Event.js";
 import Form from "../models/Form.js";
 import FormSubmission from "../models/FormSubmission.js";
@@ -38,6 +38,25 @@ const run = async (controller, body) => {
   await controller({ params: { eventId, slug }, body }, res);
   return res;
 };
+
+test("event form picker lists only unbound or same-event forms as appropriate", async (t) => {
+  const filters = [];
+  t.mock.method(Form, "countDocuments", async () => 0);
+  t.mock.method(Form, "find", (filter) => {
+    filters.push(filter);
+    return { ...query([]), sort() { return this; }, skip() { return this; }, limit() { return this; } };
+  });
+  const list = (forEvent) => listForms({ query: { forEvent, clubId: "organization", status: "live" } }, {
+    json: (data) => data,
+  });
+  assert.deepEqual((await list("new")).forms, []);
+  assert.deepEqual((await list(eventId)).forms, []);
+  await assert.rejects(list("invalid"), { status: 400 });
+  assert.deepEqual(filters, [
+    { clubId: null, status: "live", eventId: null },
+    { clubId: null, status: "live", $and: [{ $or: [{ eventId: null }, { eventId }] }] },
+  ]);
+});
 
 test("hosted open state uses an inclusive end date and honors scope, status, and visibility", () => {
   const now = new Date("2026-12-13T09:00:00Z");
@@ -138,7 +157,10 @@ test("event forms reject direct-slug GET and POST when unavailable and guard det
   form = { ...form, status: "closed" };
   await assert.rejects(run(getPublicForm), { status: 410 });
   form = { ...form, status: "live" };
-  assert.deepEqual((await run(getPublicForm)).body, { form: { slug, version: 1, definition } });
+  const { title, description, fields } = definition;
+  assert.deepEqual((await run(getPublicForm)).body, {
+    form: { slug, version: 1, definition: { title, description, fields, requireApproval: false } },
+  });
   const update = t.mock.method(Form, "updateOne", async (filter) => {
     assert.equal(filter.eventId, eventId);
     assert.equal(filter.eventRegistration, true);

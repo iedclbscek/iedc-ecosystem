@@ -1,23 +1,45 @@
 .event-registration-settings { grid-column: 1 / -1; }
 .event-registration-settings .event-registration-group { display: grid; align-content: start; gap: 10px; min-width: 0; }
 .event-registration-group > :is(button, a) { justify-self: start; }
-.event-registration-actions, .event-registration-search, .event-registration-current {
+.event-registration-actions, .event-registration-current {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.event-registration-search { align-items: end; }
-.event-registration-search > label { flex: 1 1 180px; }
-.event-registration-settings .op-field select {
+.event-form-picker { display: grid; gap: 6px; min-width: 0; }
+.event-form-picker-input { position: relative; }
+.event-form-picker-input input {
   width: 100%;
-  min-height: 38px;
+  min-height: 40px;
   min-width: 0;
-  padding: 8px 11px;
+  padding: 8px 36px 8px 11px;
   border: 1px solid #dce0e9;
   border-radius: 8px;
   background: #fff;
 }
+.event-form-picker-input svg {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.event-form-picker-popup {
+  padding: 4px;
+  border: 1px solid #dce0e9;
+  border-radius: 8px;
+  background: #fff;
+}
+.event-form-picker-popup > :not(ul) { margin: 6px; }
+.event-form-picker-results { list-style: none; margin: 0; padding: 0; }
+.event-form-picker-results li {
+  padding: 10px 8px;
+  cursor: pointer;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.event-form-picker-results li:is(:hover, .is-active, [aria-selected="true"]) { background: var(--op-tint); }
 .event-registration-current strong { overflow-wrap: anywhere; }
 .event-registration-current span {
   padding: 3px 8px;
