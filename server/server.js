@@ -4,6 +4,8 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { createOriginPolicy } from "./utils/originPolicy.js";
 import connectDB, { isDatabaseReady } from "./config/db.js";
+import Form from "./models/Form.js";
+import FormSubmission from "./models/FormSubmission.js";
 import FirstYearRepOTP from "./models/FirstYearRepOTP.js";
 import FirstYearRepresentativeApplication from "./models/FirstYearRepresentativeApplication.js";
 import SecondYearRepOTP from "./models/SecondYearRepOTP.js";
@@ -13,6 +15,7 @@ import { seedEmailTemplates } from "./utils/seedEmailTemplates.js";
 import { ensureRegistrationAdmissionNoIndex } from "./utils/ensureIndexes.js";
 
 // Route Imports
+import { formJsonError, publicFormHeaders } from "./routes/formRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import publicRoutes from "./routes/publicRoutes.js";
 import usersPublicRoutes from "./routes/usersPublicRoutes.js";
@@ -25,6 +28,7 @@ import secondYearRepRoutes from "./routes/secondYearRepRoutes.js";
 dotenv.config();
 await connectDB();
 await Promise.all([
+  Form.init(), FormSubmission.init(),
   FirstYearRepOTP.init(), FirstYearRepresentativeApplication.init(),
   SecondYearRepOTP.init(), SecondYearRepresentativeApplication.init(),
   ensureRegistrationAdmissionNoIndex(), seedAdminUser(), seedEmailTemplates(),
@@ -52,6 +56,12 @@ app.use(
 );
 
 app.use("/api/admin/auth", express.json({ limit: "16kb" }));
+const formJson = express.json({ limit: "128kb" });
+app.use("/api/admin/forms", (req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+}, formJson, formJsonError);
+app.use("/api/public/forms", publicFormHeaders, formJson, formJsonError);
 app.use(express.json({ limit: "50mb" }));
 app.use(cookieParser());
 app.disable("x-powered-by");

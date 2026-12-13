@@ -46,12 +46,24 @@ export function normalizePublicEvent(event) {
 }
 
 export function publicEventRegistration(event, now = new Date()) {
-  const registrationHref = eventLink(event.registrationLink) || eventLink(event.registrationUrl);
+  const isHosted = event.registrationSource === 'form';
+  const slug = event.registrationFormSlug;
+  const validSlug = typeof slug === 'string' && slug.length <= 80 && slug === slug.trim() &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug);
+  const registrationHref = isHosted
+    ? (validSlug ? `/forms/${encodeURIComponent(slug)}` : '')
+    : eventLink(event.registrationLink) || eventLink(event.registrationUrl);
   const externalHref = eventLink(event.externalLink);
   const end = event.endDate || event.date;
   const isPast = Boolean(event.isPast || (end && end < now) || ['completed', 'cancelled'].includes(event.status));
   const deadline = parseEventDate(event.registrationDeadline);
   const isOpen = Boolean(registrationHref && event.isRegistrationOpen !== false &&
     !isPast && !event.isFull && !(deadline && deadline < now));
-  return { registrationHref, externalHref, isOpen, isPast };
+  return {
+    registrationHref: isHosted && !isOpen ? '' : registrationHref,
+    externalHref,
+    isHosted,
+    isOpen,
+    isPast,
+  };
 }

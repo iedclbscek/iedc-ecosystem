@@ -156,7 +156,7 @@ function EventDetail({ id }) {
   if (!event || loadError) return <PublicErrorState title="Event unavailable" message="We could not load this event. Check your connection and try again." onRetry={() => setRetryNonce((value) => value + 1)} />;
 
   const eventStatus = getEventStatus();
-  const { registrationHref, externalHref, isOpen } = publicEventRegistration(event);
+  const { registrationHref, externalHref, isHosted, isOpen } = publicEventRegistration(event);
   const coordinatorNames = [...new Set([
     ...(Array.isArray(event.coordinatorUsers) ? event.coordinatorUsers : []),
     event.coordinatorUser,
@@ -399,8 +399,8 @@ function EventDetail({ id }) {
               {isOpen && (
                 <a
                   href={registrationHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  target={isHosted ? undefined : '_blank'}
+                  rel={isHosted ? undefined : 'noopener noreferrer'}
                   className="w-full block text-center bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors font-medium mb-3"
                 >
                   Register Now

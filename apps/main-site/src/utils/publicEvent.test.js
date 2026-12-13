@@ -70,3 +70,52 @@ test('a legacy open flag never offers unsupported internal enrollment', () => {
     assert.equal(result.isOpen, false, JSON.stringify(fields));
   }
 });
+
+test('hosted registration takes precedence while View More keeps its external link', () => {
+  const externalLink = 'https://example.org/event-details';
+  const hosted = registration({ registrationSource: 'form', registrationFormSlug: 'form-a12b', externalLink });
+  assert.equal(hosted.registrationHref, '/forms/form-a12b');
+  assert.equal(hosted.isHosted, true);
+  assert.equal(hosted.isOpen, true);
+  assert.equal(hosted.externalHref, externalLink);
+
+  const external = registration({
+    registrationSource: 'external',
+    registrationFormSlug: 'form-a12b',
+    registrationLink: '',
+    registrationUrl: 'https://example.org/legacy-registration',
+    externalLink,
+  });
+  assert.equal(external.registrationHref, 'https://example.org/legacy-registration');
+  assert.equal(external.isHosted, false);
+  assert.equal(external.isOpen, true);
+  assert.equal(external.externalHref, externalLink);
+});
+
+test('unavailable hosted registration never exposes a legacy signup URL', () => {
+  const externalLink = 'https://example.org/event-details';
+  for (const fields of [
+    { registrationFormSlug: undefined },
+    { registrationFormSlug: '../../legacy' },
+    { registrationFormSlug: 'form-a12b?redirect=evil' },
+    { registrationFormSlug: 'form-a12b#fragment' },
+    { registrationFormSlug: 'form-a12b\n' },
+    { isRegistrationOpen: false },
+    { isFull: true },
+    { status: 'cancelled' },
+    { endAt: '2026-11-18T10:00:00Z' },
+    { registrationDeadline: '2026-11-18T10:00:00Z' },
+  ]) {
+    const result = registration({
+      registrationSource: 'form',
+      registrationFormSlug: 'form-a12b',
+      registrationUrl: 'https://example.org/legacy-alternate',
+      externalLink,
+      ...fields,
+    });
+    assert.equal(result.registrationHref, '', JSON.stringify(fields));
+    assert.equal(result.isHosted, true, JSON.stringify(fields));
+    assert.equal(result.isOpen, false, JSON.stringify(fields));
+    assert.equal(result.externalHref, externalLink, JSON.stringify(fields));
+  }
+});

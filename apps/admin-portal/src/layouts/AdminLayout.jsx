@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, X, Search, PanelsTopLeft } from 'lucide-react';
+import { ListChecks, LogOut, Menu, X, Search, PanelsTopLeft } from 'lucide-react';
 import { workspacePages } from '../utils/workspacePages';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -10,7 +10,10 @@ import PageSkeleton from '../components/PageSkeleton';
 import { hasWorkspacePermission, normalizePortalRole } from '../utils/authorization';
 import './AdminShell.css';
 
-const links = workspacePages.map(({ id, label, path, Icon }) => [path, id === 'dashboard' ? 'Overview' : label, id, Icon]);
+const links = [
+  ...workspacePages.map(({ id, label, path, Icon }) => [path, id === 'dashboard' ? 'Overview' : label, id, Icon]),
+  ['/forms', 'Forms', 'forms', ListChecks],
+];
 
 function Brand() {
   return <div className="shell-brand"><img src="/iedc-mark.webp" width="34" height="34" alt=""/><div><strong>IEDC</strong><span>LBSCEK</span></div></div>;
@@ -42,9 +45,11 @@ export default function AdminLayout() {
     await client.cancelQueries(); client.clear(); setIedcMode(); navigate('/login', { replace: true });
   }, onError: () => toast.error('Could not sign out. Please try again.') });
 
-  const visible = useMemo(() => links.filter(([, , permission]) => active
-    ? (['dashboard', 'events'].includes(permission) || (permission === 'users' && active.access?.managePermissions))
-    : (canUseIedc && hasWorkspacePermission(user, permission))), [active, canUseIedc, user]);
+  const visible = useMemo(() => links.filter(([, , permission]) => {
+    if (permission === 'forms') return normalizePortalRole(user?.role) === 'super_admin';
+    if (active) return ['dashboard', 'events'].includes(permission) || (permission === 'users' && active.access?.managePermissions);
+    return canUseIedc && hasWorkspacePermission(user, permission);
+  }), [active, canUseIedc, user]);
   const searchResults = pageSearch.trim() ? visible.filter(([, title]) => title.toLowerCase().includes(pageSearch.trim().toLowerCase())) : visible;
 
   useEffect(() => {
@@ -67,6 +72,13 @@ export default function AdminLayout() {
   }, []);
 
   const requestNavigation = (action) => { const event = new CustomEvent('iedc:navigate', { cancelable: true, detail: action }); if (window.dispatchEvent(event)) action(); };
+  const signOut = () => {
+    if (!pathname.startsWith('/forms/')) {
+      signout.mutate();
+      return;
+    }
+    requestNavigation(() => signout.mutateAsync().catch(() => {}));
+  };
   const choosePage = (path) => { requestNavigation(() => navigate(path)); setPageSearch(''); setSearchOpen(false); drawer.current?.close(); };
   const sidebar = (mobile = false) => <>
     <div className="shell-rail-head"><Brand/>{mobile && <button className="shell-icon-button" aria-label="Close navigation" onClick={() => drawer.current?.close()}><X size={19}/></button>}</div>
@@ -74,7 +86,7 @@ export default function AdminLayout() {
     <nav className="shell-nav" aria-label="Workspace navigation">{visible.map((entry) => { const [path, title] = entry; const PageIcon = entry[3]; return <NavLink end={path === '/'} key={path} to={path} onClick={() => drawer.current?.close()}><PageIcon size={17}/><span>{title}</span></NavLink>; })}</nav>
     {active && normalizePortalRole(user?.role) !== 'super_admin' && (active.access?.pageEdit || active.access?.pagePublish) && <nav className="shell-nav"><NavLink to={`/clubs/${active.id}/nexus`} onClick={() => drawer.current?.close()}><PanelsTopLeft size={17}/><span>Nexus page</span></NavLink></nav>}
     {normalizePortalRole(user?.role) === 'super_admin' && <nav className="shell-nav"><NavLink to="/nexus" onClick={() => drawer.current?.close()}><PanelsTopLeft size={17}/><span>Nexus directory</span></NavLink></nav>}
-    <div className="shell-identity-card"><div className="shell-identity-top"><span className="shell-avatar">{(user?.name || user?.membershipId || 'U').slice(0, 1).toUpperCase()}</span><div><strong>{user?.name || user?.membershipId || 'User'}</strong><small>{active?.name || 'IEDC workspace'}</small></div></div><button type="button" onClick={() => signout.mutate()} disabled={signout.isPending}><LogOut size={15}/>{signout.isPending ? 'Signing out…' : 'Sign out'}</button></div>
+    <div className="shell-identity-card"><div className="shell-identity-top"><span className="shell-avatar">{(user?.name || user?.membershipId || 'U').slice(0, 1).toUpperCase()}</span><div><strong>{user?.name || user?.membershipId || 'User'}</strong><small>{active?.name || 'IEDC workspace'}</small></div></div><button type="button" onClick={signOut} disabled={signout.isPending}><LogOut size={15}/>{signout.isPending ? 'Signing out…' : 'Sign out'}</button></div>
   </>;
 
   return <div className="admin-shell">

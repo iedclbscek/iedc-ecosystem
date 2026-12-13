@@ -1019,6 +1019,7 @@ function ClubsEvents({ tabs }) {
           isSubmitting={createEventMutation.isPending}
           saveError={createEventMutation.error}
           canPublish={canPublishEvents}
+          canManageRegistration={isAdmin}
           onSubmit={(data) => {
             if (!canEditEvents || (data.status === 'published' && !canPublishEvents)) {
               toast.error('You do not have permission to save this event status');
@@ -1058,11 +1059,14 @@ function ClubsEvents({ tabs }) {
           workspaceName={selectedClub?.name}
           clubId={selectedClubId}
           initialData={editEventForm}
+          registrationEventId={eventEditing?._id}
+          registrationClubId={eventEditing?.club?._id ?? eventEditing?.club}
           coordinators={users}
           coordinatorNotice={directoryNotice}
           isSubmitting={updateEventMutation.isPending}
           saveError={updateEventMutation.error}
           canPublish={canPublishEvents}
+          canManageRegistration={isAdmin}
           onSubmit={(data) => {
             if (
               !canEditEvents ||
@@ -1109,6 +1113,7 @@ function LegacyEvents({ tabs }) {
   const queryClient = useQueryClient();
 
   const { data: meData } = useQuery({ queryKey: ['me'], queryFn: me });
+  const isAdmin = normalizePortalRole(meData?.role) === 'super_admin';
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -1376,6 +1381,7 @@ function LegacyEvents({ tabs }) {
           mode="create"
           eventType="iedc"
           initialData={createForm}
+          canManageRegistration={isAdmin}
           coordinators={coordinatorOptions}
           coordinatorNotice={coordinatorNotice}
           isSubmitting={createMutation.isPending}
@@ -1409,6 +1415,9 @@ function LegacyEvents({ tabs }) {
           mode="edit"
           eventType="iedc"
           initialData={editForm}
+          canManageRegistration={isAdmin}
+          registrationEventId={selected?._id}
+          registrationClubId={selected?.club?._id ?? selected?.club}
           coordinators={coordinatorOptions}
           coordinatorNotice={coordinatorNotice}
           isSubmitting={updateMutation.isPending}

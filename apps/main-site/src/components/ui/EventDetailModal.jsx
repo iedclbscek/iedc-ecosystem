@@ -8,8 +8,9 @@ import './event-detail-modal.css';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-function EventLink({ label, href }) {
-  return <a className="ev-preview-link" href={href} target="_blank" rel="noopener noreferrer">
+function EventLink({ label, href, isHosted = false }) {
+  return <a className="ev-preview-link" href={href} target={isHosted ? undefined : '_blank'}
+    rel={isHosted ? undefined : 'noopener noreferrer'}>
     <Link2 size={16} aria-hidden="true" />
     <span><strong>{label}</strong><small>{href}</small></span>
     <ArrowUpRight size={16} aria-hidden="true" />
@@ -20,7 +21,7 @@ function EventDialog({ event: source, onClose }) {
   const ref = useRef(null);
   const event = normalizePublicEvent(source);
   const poster = useCloudinaryImage(event.image, 1280);
-  const { registrationHref, externalHref, isOpen: canRegister, isPast } = publicEventRegistration(event);
+  const { registrationHref, externalHref, isHosted, isOpen: canRegister, isPast } = publicEventRegistration(event);
   const title = typeof event.title === 'string' && event.title.trim() ? event.title : 'Untitled event';
   const speakers = Array.isArray(event.speakers) ? event.speakers.filter(speaker => typeof speaker === 'string' && speaker.trim()) : [];
   const status = event.status === 'cancelled' ? 'Cancelled' : isPast ? 'Past event' : 'Upcoming';
@@ -79,7 +80,7 @@ function EventDialog({ event: source, onClose }) {
       {(externalHref || (canRegister && registrationHref)) && <section className="ev-preview-section">
         <h3>Event links</h3>
         <div className="ev-preview-links">
-          {canRegister && registrationHref && <EventLink label="Registration" href={registrationHref} />}
+          {canRegister && registrationHref && <EventLink label="Registration" href={registrationHref} isHosted={isHosted} />}
           {externalHref && <EventLink label="More information" href={externalHref} />}
         </div>
       </section>}
@@ -88,7 +89,8 @@ function EventDialog({ event: source, onClose }) {
     <footer className="public-event-footer">
       {event.id || event._id ? <Link className="public-event-details-link" to={'/events/' + encodeURIComponent(event.id || event._id)} onClick={onClose}>Full event details <ArrowUpRight size={15} aria-hidden="true" /></Link> : <span />}
       {canRegister && registrationHref
-        ? <a className="public-event-button" href={registrationHref} target="_blank" rel="noopener noreferrer">Register now <ArrowUpRight size={16} aria-hidden="true" /></a>
+        ? <a className="public-event-button" href={registrationHref}
+          target={isHosted ? undefined : '_blank'} rel={isHosted ? undefined : 'noopener noreferrer'}>Register now <ArrowUpRight size={16} aria-hidden="true" /></a>
         : <button type="button" className="public-event-button secondary" onClick={onClose}>Back to events</button>}
     </footer>
   </dialog>;

@@ -7,11 +7,15 @@ import { Toaster } from 'react-hot-toast';
 import RequireAuth from './components/RequireAuth';
 import RequirePermission from './components/RequirePermission';
 import { ViewModeProvider } from './context/ViewModeProvider';
+import FormsAccess from './pages/forms/FormsAccess';
 
 // Import Pages
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Registrations = lazy(() => import('./pages/Registrations'));
 const Events = lazy(() => import('./pages/Events'));
+const FormsList = lazy(() => import('./pages/forms/FormsList'));
+const FormsEditor = lazy(() => import('./pages/forms/FormsEditor'));
+const FormsResponses = lazy(() => import('./pages/forms/FormsResponses'));
 const ClubNexusEditor = lazy(() => import('./pages/ClubNexusEditor'));
 const NexusDirectory = lazy(() => import('./pages/NexusDirectory'));
 const Users = lazy(() => import('./pages/Users'));
@@ -68,6 +72,11 @@ const router = createBrowserRouter(createRoutesFromElements(
               </RequirePermission>
             }
           />
+          <Route path="forms" element={<FormsAccess />}>
+            <Route index element={<FormsList />} />
+            <Route path=":formId" element={<FormsEditor />} />
+            <Route path=":formId/responses" element={<FormsResponses />} />
+          </Route>
           <Route
             path="users"
             element={

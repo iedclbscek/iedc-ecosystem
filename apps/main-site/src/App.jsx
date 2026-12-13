@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense } from 'react';
+import { Component, lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AlertTriangle, ArrowLeft, Construction } from 'lucide-react';
@@ -17,6 +17,7 @@ const EventPage = lazy(() => import('./pages/EventPage'));
 const TeamPage = lazy(() => import('./pages/TeamPage'));
 const CommunitiesPage = lazy(() => import('./pages/CommunitiesPage'));
 const CommunityPage = lazy(() => import('./pages/CommunityPage'));
+const PublicFormPage = lazy(() => import('./pages/PublicFormPage'));
 const RegistrationPage = lazy(() => import('./pages/RegistrationPage'));
 const ExecomProfilePage = lazy(() => import('./pages/ExecomProfilePage'));
 const FirstYearRepresentativesPage = lazy(() => import('./pages/FirstYearRepresentativesPage'));
@@ -89,6 +90,15 @@ const PlaceholderPage = ({ title, type = "404" }) => {
 const AppContent = () => {
   const { pathname } = useLocation();
 
+  useEffect(() => {
+    if (!/^\/forms\/[^/]+\/?$/i.test(pathname)) return;
+    const robots = document.createElement('meta');
+    robots.name = 'robots';
+    robots.content = 'noindex';
+    document.head.append(robots);
+    return () => robots.remove();
+  }, [pathname]);
+
   return (
     <div className="flex flex-col min-h-screen">
       <Navbar />
@@ -104,6 +114,7 @@ const AppContent = () => {
               <Route path="/team/:id" element={<ExecomProfilePage />} />
               <Route path="/nexus" element={<CommunitiesPage />} />
               <Route path="/nexus/:id" element={<CommunityPage />} />
+              <Route path="/forms/:slug" element={<PublicFormPage />} />
               <Route path="/register" element={<RegistrationPage />} />
               <Route path="/first-year-representatives" element={<FirstYearRepresentativesPage />} />
               <Route path="/second-year-representatives" element={<SecondYearRepresentativesPage />} />

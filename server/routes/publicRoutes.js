@@ -1,4 +1,5 @@
 import express from "express";
+import { publicFormRoutes } from "./formRoutes.js";
 import User from "../models/User.js";
 import WebsiteTeamEntry from "../models/WebsiteTeamEntry.js";
 import { getMemberById } from "../controllers/publicMemberController.js";
@@ -17,6 +18,7 @@ import { setPublicNoStore } from "../utils/httpCache.js";
 import { getPublicNexus, getPublicClubPage } from "../controllers/clubPageController.js";
 import { getPublicClubPageTeam } from "../controllers/clubPageTeamController.js";
 const router = express.Router();
+router.use("/forms", publicFormRoutes);
 router.get("/nexus", getPublicNexus);
 router.get("/nexus/:slug", getPublicClubPage);
 router.get("/nexus/:slug/team", getPublicClubPageTeam);

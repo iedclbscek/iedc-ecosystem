@@ -18,6 +18,7 @@ import {
   normalizeOptionalString,
   resolveOptionalRegistrationLink,
 } from "../utils/eventPatch.js";
+import { withHostedEventRegistration } from "../utils/hostedEventRegistration.js";
 import { setPublicNoStore } from "../utils/httpCache.js";
 import { paginationMeta, parsePagination } from "../utils/pagination.js";
 import {
@@ -688,7 +689,8 @@ export const listPublicEvents = async (req, res) => {
     }
 
     setPublicNoStore(res);
-    return res.json({ success: true, events: events.map(publicEventResponse), page, limit, hasMore, categories });
+    const publicEvents = await withHostedEventRegistration(events.map(publicEventResponse), now);
+    return res.json({ success: true, events: publicEvents, page, limit, hasMore, categories });
   } catch (error) {
     return res
       .status(500)
@@ -716,7 +718,8 @@ export const getPublicEventById = async (req, res) => {
     }
 
     setPublicNoStore(res);
-    return res.json({ success: true, event: publicEventResponse(event) });
+    const [publicEvent] = await withHostedEventRegistration([publicEventResponse(event)]);
+    return res.json({ success: true, event: publicEvent });
   } catch (error) {
     return res
       .status(500)

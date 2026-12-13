@@ -1,8 +1,11 @@
 import { useId, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, ChevronDown, Eye, Globe2, Loader2, MapPin, X } from 'lucide-react';
 import PortalDialog from './PortalDialog';
 import FormAlert from './FormAlert';
 import EventBannerUploader from './EventBannerUploader';
+import EventRegistrationSettings from './EventRegistrationSettings';
+import { updateEventRegistration } from '../api/formsService';
 import EventDateTimePicker from './EventDateTimePicker';
 import { MultiSelectUsers } from './MultiSelectUsers';
 import './event-editor.css';
@@ -34,15 +37,34 @@ export default function EventForm({
   saveError,
   clubId,
   canPublish = true,
+  canManageRegistration = false,
+  registrationEventId,
+  registrationClubId,
 }) {
   const id = useId();
+  const client = useQueryClient();
+  const registrationKey = ['event-registration', registrationEventId];
+  const registrationMutation = useMutation({
+    mutationFn: ({ formId, expectedFormId }) => updateEventRegistration(registrationEventId, formId, expectedFormId),
+    onSuccess: async (linkedForm) => {
+      await client.cancelQueries({ queryKey: registrationKey });
+      client.setQueryData(registrationKey, linkedForm);
+      client.invalidateQueries({ queryKey: ['forms'] });
+    },
+    onError: (error) => {
+      if (error.response?.status === 409) {
+        client.invalidateQueries({ queryKey: registrationKey });
+        client.invalidateQueries({ queryKey: ['forms', 'event-picker'] });
+      }
+    },
+  });
   const [formData, setFormData] = useState(initialData);
   const [isUploading, setIsUploading] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const error = attempted ? validateEvent(formData) : null;
   const dirty = JSON.stringify(formData) !== JSON.stringify(initialData);
-  const busy = isSubmitting || isUploading;
+  const busy = isSubmitting || isUploading || registrationMutation.isPending;
   const selectedIds = formData.coordinatorUserIds ?? [];
   const coordinatorName = coordinatorId => {
     const user = coordinators.find(item => String(item._id ?? item.id) === String(coordinatorId));
@@ -120,7 +142,7 @@ export default function EventForm({
         </header>
 
         <div className="event-editor-scroll">
-          <fieldset className="event-editor-sections" disabled={isSubmitting}>
+          <fieldset className="event-editor-sections" disabled={isSubmitting || registrationMutation.isPending}>
             <legend className="sr-only">Event information</legend>
             <section className="event-editor-main" aria-labelledby={id + '-details'}>
               <h3 className="op-section-title" id={id + '-details'}>Event details</h3>
@@ -211,6 +233,14 @@ export default function EventForm({
               </section>
             </div>
 
+            {canManageRegistration && <EventRegistrationSettings
+              eventId={registrationEventId}
+              clubId={registrationClubId}
+              legacyUrl={formData.registrationLink}
+              savedLegacyUrl={initialData.registrationLink}
+              onLegacyUrlChange={(value) => change('registrationLink', value)}
+              mutation={registrationMutation}
+            />}
             <details className="event-editor-extras">
               <summary>
                 <div><h3 className="op-section-title">Links and coordinators</h3>
@@ -218,10 +248,10 @@ export default function EventForm({
                 </div><ChevronDown size={17} aria-hidden="true" />
               </summary>
               <div className="event-editor-extra-fields">
-                <label className="op-field">Registration link
+                {!canManageRegistration && <label className="op-field">Registration link
                   <input inputMode="url" value={formData.registrationLink ?? ''} onChange={event => change('registrationLink', event.target.value)}
                     placeholder="https://forms.gle/…" />
-                </label>
+                </label>}
                 <label className="op-field">External link
                   <input inputMode="url" value={formData.externalLink ?? ''} onChange={event => change('externalLink', event.target.value)}
                     placeholder="Website or event information" />
@@ -257,7 +287,7 @@ export default function EventForm({
           <div>
             <button type="button" className="op-secondary" disabled={busy} onClick={requestClose}>Cancel</button>
             <button type="submit" className="op-primary" disabled={busy}>
-              {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
+              {(isSubmitting || isUploading) && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
               {isUploading ? 'Uploading poster…' : isSubmitting ? 'Saving…' : submitLabel}
             </button>
           </div>

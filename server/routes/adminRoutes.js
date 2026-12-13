@@ -1,4 +1,5 @@
 import express from "express";
+import { adminFormRoutes } from "./formRoutes.js";
 import {
   getRegistrations,
   updateRegistration,
@@ -191,6 +192,7 @@ router.options("*", (req, res) => {
 
 // Require auth for everything below
 router.use(requireAuth);
+router.use("/forms", adminFormRoutes);
 router.get("/clubs/:clubId/page", getClubPage);
 router.get("/clubs/:clubId/page/team", getClubPageTeam);
 router.patch("/clubs/:clubId/public-binding", bindClubPage);

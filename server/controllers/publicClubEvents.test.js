@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import Event from '../models/Event.js';
+import Form from '../models/Form.js';
 import {listPublicEvents,getPublicEventById} from './eventController.js';
 test('public events reject malformed club IDs and constrain valid queries to that club',async()=>{
  const original=Event.aggregate; let pipeline;Event.aggregate=async p=>{pipeline=p;return [];};
@@ -25,6 +26,7 @@ test('public event detail rejects malformed IDs without querying the database',a
 });
 test('public event detail keeps valid missing IDs at 404 and returns public records',async t=>{
  const id='69dcd2a57e6d74eec8f4cd7a';let result=null;let requestedId;
+ t.mock.method(Form,'find',()=>({select(){return this;},async lean(){return [];}}));
  t.mock.method(Event,'findById',value=>{requestedId=value;return {where(){return this;},populate(){return this;},async lean(){return result;}};});
  const missing=response();await getPublicEventById({params:{id}},missing);
  assert.equal(requestedId,id);assert.equal(missing.statusCode,404);assert.equal(missing.body.success,false);
