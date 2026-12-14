@@ -35,21 +35,20 @@ const websiteTeamEntrySchema = new mongoose.Schema(
   { timestamps: true },
 );
 // Require either a linked user or a custom name
-websiteTeamEntrySchema.pre("validate", function (next) {
+websiteTeamEntrySchema.pre("validate", function () {
   if (this.entryType === "custom") {
     if (!this.customName) {
-      return next(new Error("customName is required for custom entries"));
+      throw new Error("customName is required for custom entries");
     }
     this.userRef = undefined;
   } else {
     if (!this.userRef) {
-      return next(new Error("userRef is required for user entries"));
+      throw new Error("userRef is required for user entries");
     }
     this.customName = undefined;
     this.customEmail = undefined;
     this.customMembershipId = undefined;
   }
-  next();
 });
 
 // Unique per year/category for user-backed entries

@@ -130,6 +130,66 @@ test("a publish racing with submission validation rejects the older version", as
   assert.equal(record.mock.callCount(), 0);
 });
 
+test("pending intake checks current admission and capacity before storing a receipt", async (t) => {
+  const current = {
+    _id: oid, slug, status: "live", publishedVersion: 2,
+    publishedDefinition: { ...definition, requireApproval: true, capacity: 1 },
+  };
+  let approved = 0;
+  let changeDuringAdmission = () => ({ _id: oid });
+  t.mock.method(Form, "findOne", () => leanResult({ ...current }));
+  const gate = t.mock.method(Form, "exists", async (filter) => {
+    assert.deepEqual(filter, {
+      _id: oid, status: "live", publishedVersion: 2, eventId: null, eventRegistration: { $ne: true },
+    });
+    return changeDuringAdmission();
+  });
+  const update = t.mock.method(Form, "updateOne", async () => ({ matchedCount: 1 }));
+  const count = t.mock.method(FormSubmission, "countDocuments", async (filter) => {
+    assert.deepEqual(filter, { formId: oid, status: { $in: [null, "approved"] } });
+    return approved;
+  });
+  const record = t.mock.method(FormSubmission, "create", async () => {});
+  const body = { version: 2, answers: { name: "Ada", interests: ["Arts"] } };
+
+  const pending = await run(submitForm, { body });
+  assert.equal(pending.statusCode, 201);
+  assert.equal(pending.body.status, "pending");
+  assert.match(pending.body.receiptToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(gate.mock.callCount(), 1);
+  assert.equal(count.mock.callCount(), 1);
+  const [stored] = record.mock.calls[0].arguments;
+  assert.equal(stored.status, "pending");
+  assert.equal(stored.seatOrdinal, undefined);
+  assert.match(stored.receiptHash, /^[a-f0-9]{64}$/);
+
+  changeDuringAdmission = () => {
+    approved = 1;
+    return { _id: oid };
+  };
+  await assert.rejects(run(submitForm, { body }), { status: 409, code: "FORM_FULL" });
+  await assert.rejects(run(submitForm, { body: { ...body, answers: {} } }), { status: 409, code: "FORM_FULL" });
+
+  current.publishedDefinition = { ...current.publishedDefinition, capacity: null };
+  const countsBeforeUnlimited = count.mock.callCount();
+  assert.equal((await run(submitForm, { body })).statusCode, 201);
+  assert.equal(count.mock.callCount(), countsBeforeUnlimited);
+  changeDuringAdmission = () => {
+    current.publishedVersion = 3;
+    return null;
+  };
+  await assert.rejects(run(submitForm, { body }), { status: 409, code: "FORM_UPDATED" });
+  current.publishedVersion = 2;
+
+  changeDuringAdmission = () => {
+    current.status = "closed";
+    return null;
+  };
+  await assert.rejects(run(submitForm, { body }), { status: 410 });
+  assert.equal(record.mock.callCount(), 2);
+  assert.equal(update.mock.callCount(), 0);
+});
+
 test("CSV preserves historic labels and neutralizes spreadsheet formulas in all cells", async () => {
   const row = {
     _id: oid,
@@ -162,4 +222,31 @@ test("registration settings validate types, Markdown limits and HTTPS destinatio
   }
   assert.throws(() => validateDefinition({ ...definition, requireApproval: "true" }), /approval/);
   assert.throws(() => validateDefinition({ ...definition, successMessage: "a".repeat(2001) }), /2000/);
+});
+
+test("enabled notifications require a valid recipient field and complete templates on publish", () => {
+  const schema = { ...definition, fields: [field("email", "email")] };
+  const draft = validateDefinition({ ...schema, emailNotifications: { enabled: true } });
+  assert.equal(draft.emailNotifications.fieldId, "");
+  assert.throws(() => validateDefinition(draft, { publish: true }), /required Email field/);
+  draft.emailNotifications.fieldId = "email";
+  assert.throws(() => validateDefinition(draft, { publish: true }), /subject and body/);
+  for (const kind of ["requested", "going", "rejected"]) {
+    draft.emailNotifications[kind] = { subject: " {{formTitle}} ", body: "**Status**" };
+  }
+  assert.equal(validateDefinition(draft, { publish: true }).emailNotifications.going.subject, "{{formTitle}}");
+  assert.throws(
+    () => validateDefinition({ ...draft, fields: [{ ...draft.fields[0], required: false }] }, { publish: true }),
+    /required Email field/,
+  );
+  assert.throws(
+    () => validateDefinition({ ...draft, emailNotifications: {
+      ...draft.emailNotifications, going: { subject: "a".repeat(161), body: "Body" },
+    } }),
+    /160/,
+  );
+  for (const email of ["a@-example.test", "a@b..test", "\ta@example.test"]) {
+    assert.match(validateAnswers(draft, { email }).errors.email, /email address/);
+    assert.equal(validateAnswers(schema, { email }).errors.email, undefined);
+  }
 });

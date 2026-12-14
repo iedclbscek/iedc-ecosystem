@@ -82,75 +82,69 @@ const registrationSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-registrationSchema.pre("save", async function (next) {
+registrationSchema.pre("save", async function () {
   if (this.membershipId || String(this.userType || "student") !== "student") {
-    return next();
+    return;
   }
 
-  try {
-    const year = String(this.yearOfJoining ?? "").trim();
-    const yearSuffix = year.slice(-2);
-    const deptCode = departmentCodeMap[this.department] || "XX";
-    const isLateral =
-      this.isLateralEntry === true || this.isLateralEntry === "true";
+  const year = String(this.yearOfJoining ?? "").trim();
+  const yearSuffix = year.slice(-2);
+  const deptCode = departmentCodeMap[this.department] || "XX";
+  const isLateral =
+    this.isLateralEntry === true || this.isLateralEntry === "true";
 
-    // Use a counter to avoid duplicates (and avoid depending on historical
-    // department strings being perfectly normalized).
-    const counterKey = `student:${yearSuffix}:${deptCode}`;
+  // Use a counter to avoid duplicates (and avoid depending on historical
+  // department strings being perfectly normalized).
+  const counterKey = `student:${yearSuffix}:${deptCode}`;
 
-    const basePrefix = `IEDC${yearSuffix}${deptCode}`;
-    const extractSeq = (membershipId) => {
-      const m = String(membershipId || "").match(/(\d{3})$/);
-      return m ? Number(m[1]) : 0;
-    };
+  const basePrefix = `IEDC${yearSuffix}${deptCode}`;
+  const extractSeq = (membershipId) => {
+    const m = String(membershipId || "").match(/(\d{3})$/);
+    return m ? Number(m[1]) : 0;
+  };
 
-    // Initialize the counter from existing membershipIds (once per key).
-    const [lastNonLateral, lastLateral] = await Promise.all([
-      this.constructor
-        .findOne({ membershipId: new RegExp(`^${basePrefix}\\d{3}$`, "i") })
-        .select("membershipId")
-        .sort({ membershipId: -1 })
-        .lean(),
-      this.constructor
-        .findOne({ membershipId: new RegExp(`^${basePrefix}L\\d{3}$`, "i") })
-        .select("membershipId")
-        .sort({ membershipId: -1 })
-        .lean(),
-    ]);
-    const maxExistingSeq = Math.max(
-      extractSeq(lastNonLateral?.membershipId),
-      extractSeq(lastLateral?.membershipId),
-    );
+  // Initialize the counter from existing membershipIds (once per key).
+  const [lastNonLateral, lastLateral] = await Promise.all([
+    this.constructor
+      .findOne({ membershipId: new RegExp(`^${basePrefix}\\d{3}$`, "i") })
+      .select("membershipId")
+      .sort({ membershipId: -1 })
+      .lean(),
+    this.constructor
+      .findOne({ membershipId: new RegExp(`^${basePrefix}L\\d{3}$`, "i") })
+      .select("membershipId")
+      .sort({ membershipId: -1 })
+      .lean(),
+  ]);
+  const maxExistingSeq = Math.max(
+    extractSeq(lastNonLateral?.membershipId),
+    extractSeq(lastLateral?.membershipId),
+  );
 
-    // MongoDB doesn't allow $setOnInsert and $inc on the same path in one update.
-    await RegistrationCounter.updateOne(
-      { key: counterKey },
-      { $setOnInsert: { seq: maxExistingSeq } },
-      { upsert: true },
-    );
+  // MongoDB doesn't allow $setOnInsert and $inc on the same path in one update.
+  await RegistrationCounter.updateOne(
+    { key: counterKey },
+    { $setOnInsert: { seq: maxExistingSeq } },
+    { upsert: true },
+  );
 
-    const counter = await RegistrationCounter.findOneAndUpdate(
-      { key: counterKey },
-      { $inc: { seq: 1 } },
-      { new: true },
-    ).lean();
+  const counter = await RegistrationCounter.findOneAndUpdate(
+    { key: counterKey },
+    { $inc: { seq: 1 } },
+    { new: true },
+  ).lean();
 
-    const seq = String(Number(counter?.seq || maxExistingSeq + 1)).padStart(
-      3,
-      "0",
-    );
+  const seq = String(Number(counter?.seq || maxExistingSeq + 1)).padStart(
+    3,
+    "0",
+  );
 
-    this.membershipId = isLateral
-      ? `IEDC${yearSuffix}${deptCode}L${seq}`
-      : `IEDC${yearSuffix}${deptCode}${seq}`;
+  this.membershipId = isLateral
+    ? `IEDC${yearSuffix}${deptCode}L${seq}`
+    : `IEDC${yearSuffix}${deptCode}${seq}`;
 
-    if (!this.accessCode) {
-      this.accessCode = this.membershipId;
-    }
-
-    return next();
-  } catch (err) {
-    return next(err);
+  if (!this.accessCode) {
+    this.accessCode = this.membershipId;
   }
 });
 

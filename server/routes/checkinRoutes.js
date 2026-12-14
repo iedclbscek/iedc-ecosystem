@@ -433,7 +433,8 @@ router.post("/makerspace/ban", requireAuth, requirePermission("makerspace"), asy
     try {
       await BannedMembershipId.db.transaction(session => banAndCheckOut(fields, session));
     } catch (error) {
-      if (error.code !== 20 || !/replica set member or mongos/i.test(error.message)) throw error;
+      const transactionError = error.originalError ?? error;
+      if (transactionError.code !== 20 || !/replica set member or mongos/i.test(transactionError.message)) throw error;
       await banAndCheckOut(fields, null);
     }
   } catch (error) {

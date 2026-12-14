@@ -21,6 +21,8 @@ before(async () => {
     esbuild: { jsx: 'automatic' },
     // Shared JSX outside this workspace must use the app's React instance.
     resolve: { dedupe: ['react'] },
+    // Match Node's ESM resolution for Router so fixtures share its router context.
+    ssr: { resolve: { externalConditions: ['node', 'module-sync'] } },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   });

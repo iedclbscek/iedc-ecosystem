@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Download, X } from 'lucide-react';
-import { downloadFormResponses, fetchForm, fetchFormResponses, reviewFormResponse } from '../../api/formsService';
+import { downloadFormResponses, fetchForm, fetchFormResponses, retryFormResponseEmail, reviewFormResponse } from '../../api/formsService';
 import FormAlert from '../../components/FormAlert';
 import PageSkeleton from '../../components/PageSkeleton';
 import PortalDialog from '../../components/PortalDialog';
@@ -11,6 +11,24 @@ import { errorMessage, pageSize } from './formsUtils';
 
 const responseStatuses = { pending: 'Pending', approved: 'Approved', declined: 'Declined' };
 const reviewActions = { approved: 'Approve', declined: 'Decline' };
+
+const emailOutcomes = {
+  pending: { key: 'requested', label: 'Requested' },
+  approved: { key: 'going', label: 'Going' },
+  declined: { key: 'rejected', label: 'Rejected' },
+};
+const deliveryLabels = { queued: 'queued', sending: 'sending', sent: 'sent', failed: 'failed' };
+
+function currentDelivery(response) {
+  const outcome = emailOutcomes[response.status];
+  const state = response.emailDelivery?.[outcome?.key]?.state;
+  if (!Object.hasOwn(deliveryLabels, state)) return null;
+  return { state, label: `${outcome.label} email ${deliveryLabels[state]}` };
+}
+
+function DeliveryStatus({ delivery }) {
+  return delivery && <span className="forms-status" data-status={delivery.state}>{delivery.label}</span>;
+}
 
 function ResponseStatus({ status = 'approved' }) {
   return <span className="forms-status" data-status={status}>{responseStatuses[status]}</span>;
@@ -29,7 +47,7 @@ function Responses({ formId }) {
   const closeButton = useRef(null);
   const cancelReviewButton = useRef(null);
   const approveButton = useRef(null);
-  const reviewLock = useRef(false);
+  const actionLock = useRef(false);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState(null);
@@ -37,8 +55,8 @@ function Responses({ formId }) {
   const [feedback, setFeedback] = useState('');
   const formQuery = useQuery({ queryKey: ['form', formId], queryFn: ({ signal }) => fetchForm(formId, signal), retry: false });
   const query = useQuery({
-    queryKey: ['form-responses', formId, status, page],
-    queryFn: ({ signal }) => fetchFormResponses(formId, { page, limit: pageSize, status: status || undefined }, signal),
+    queryKey: ['form-responses', formId, 'review', status, page],
+    queryFn: ({ signal }) => fetchFormResponses(formId, { view: 'review', page, limit: pageSize, status: status || undefined }, signal),
     retry: false,
   });
   const review = useMutation({
@@ -53,22 +71,41 @@ function Responses({ formId }) {
       }
       await client.invalidateQueries({ queryKey: ['form-responses', formId] });
     },
-    onSettled: () => { reviewLock.current = false; },
+    onSettled: () => { actionLock.current = false; },
   });
 
+  const retryEmail = useMutation({
+    mutationFn: (id) => retryFormResponseEmail(formId, id),
+    onSuccess: async (response) => {
+      setSelected(response);
+      requestAnimationFrame(() => closeButton.current?.focus());
+      await client.invalidateQueries({ queryKey: ['form-responses', formId] });
+    },
+    onSettled: () => { actionLock.current = false; },
+  });
+  const delivery = selected && currentDelivery(selected);
+  const actionPending = review.isPending || retryEmail.isPending;
+
+  function requestRetry() {
+    if (actionLock.current || decision || !['queued', 'failed'].includes(delivery?.state)) return;
+    actionLock.current = true;
+    retryEmail.mutate(selected.id);
+  }
+
   function closeResponse() {
-    if (reviewLock.current) return;
+    if (actionLock.current) return;
     setSelected(null);
     setDecision('');
     review.reset();
+    retryEmail.reset();
     if (status === 'pending' && selected.status !== 'pending') {
       requestAnimationFrame(() => statusInput.current?.focus());
     }
   }
 
   function confirmReview() {
-    if (reviewLock.current) return;
-    reviewLock.current = true;
+    if (actionLock.current) return;
+    actionLock.current = true;
     review.mutate({ id: selected.id, nextStatus: decision });
   }
 
@@ -129,7 +166,10 @@ function Responses({ formId }) {
           <thead><tr><th scope="col">Submitted</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Response</th></tr></thead>
           <tbody>{query.data.responses.map((response) => <tr key={response.id}>
             <td><FormDate value={response.submittedAt} /></td><td>{response.version}</td>
-            <td><ResponseStatus status={response.status} /></td>
+            <td><div className="forms-response-states">
+              <ResponseStatus status={response.status} />
+              <DeliveryStatus delivery={currentDelivery(response)} />
+            </div></td>
             <td><button type="button" className="forms-text-link" onClick={() => {
               setFeedback('');
               setSelected(response);
@@ -145,13 +185,22 @@ function Responses({ formId }) {
     {selected && <PortalDialog label="Form response" onClose={closeResponse}>
       <header className="op-dialog-head">
         <div><h2>{selected.definition.title}</h2><p>Version {selected.version} · <FormDate value={selected.submittedAt} /></p></div>
-        <button type="button" className="op-icon" aria-label="Close response" ref={closeButton} aria-disabled={review.isPending} onClick={closeResponse}><X size={16} /></button>
+        <button type="button" className="op-icon" aria-label="Close response" ref={closeButton} aria-disabled={actionPending} onClick={closeResponse}><X size={16} /></button>
       </header>
       <dl className="forms-response-body">
         {selected.definition.fields.map(({ id, label }) => <div key={id}><dt>{label}</dt><dd>{responseValue(selected.answers, id)}</dd></div>)}
       </dl>
-      <div className="forms-response-review" aria-busy={review.isPending}>
-        <p role="status"><ResponseStatus status={selected.status} /></p>
+      <div className="forms-response-review" aria-busy={actionPending}>
+        <p className="forms-response-states" role="status">
+          <ResponseStatus status={selected.status} />
+          <DeliveryStatus delivery={delivery} />
+        </p>
+        {retryEmail.isError && <FormAlert>{errorMessage(retryEmail.error, 'Could not retry this email. Try again.')}</FormAlert>}
+        {['queued', 'failed'].includes(delivery?.state) && <div className="op-actions">
+          <button type="button" className="op-secondary" disabled={actionPending || Boolean(decision)} onClick={requestRetry}>
+            {retryEmail.isPending ? 'Retrying email…' : 'Retry email'}
+          </button>
+        </div>}
         {decision && <p className="forms-field-help">
           {decision === 'approved' ? 'Approval confirms this registration and takes a seat.' : 'Declining closes this registration request.'}
         </p>}
@@ -167,8 +216,9 @@ function Responses({ formId }) {
               {review.isPending ? 'Updating…' : decision === 'approved' ? 'Confirm approval' : 'Confirm decline'}
             </button>
           </> : Object.entries(reviewActions).map(([value, label]) => <button type="button" key={value}
-            className={value === 'declined' ? 'op-secondary' : 'op-primary'} ref={value === 'approved' ? approveButton : undefined}
+            className={value === 'declined' ? 'op-secondary' : 'op-primary'} ref={value === 'approved' ? approveButton : undefined} disabled={actionPending}
             onClick={() => {
+              retryEmail.reset();
               setDecision(value);
               requestAnimationFrame(() => cancelReviewButton.current?.focus());
             }}>{label}</button>)}

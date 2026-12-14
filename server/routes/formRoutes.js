@@ -10,6 +10,7 @@ import {
   listFormResponses,
   listForms,
   publishForm,
+  retryFormResponseEmail,
   reviewFormResponse,
   saveFormDraft,
   setEventRegistration,
@@ -58,6 +59,7 @@ adminFormRoutes.post("/:id/publish", handle(publishForm));
 adminFormRoutes.post("/:id/close", handle(closeForm));
 adminFormRoutes.get("/:id/responses", handle(listFormResponses));
 adminFormRoutes.patch("/:id/responses/:responseId", handle(reviewFormResponse));
+adminFormRoutes.post("/:id/responses/:responseId/retry-email", handle(retryFormResponseEmail));
 adminFormRoutes.get("/:id/responses.csv", handle(exportFormResponses));
 
 const publicFormRoutes = express.Router();

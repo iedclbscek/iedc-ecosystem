@@ -92,6 +92,10 @@
 .forms-status[data-status="pending"] { background: #fff4d4; color: #724906; }
 .forms-status[data-status="approved"] { background: #e8f6ee; color: #1b6a43; }
 .forms-status[data-status="declined"] { background: #fff0ee; color: #9e322c; }
+.forms-status[data-status="queued"], .forms-status[data-status="sending"] { background: #fff4d4; color: #724906; }
+.forms-status[data-status="sent"] { background: #e8f6ee; color: #1b6a43; }
+.forms-status[data-status="failed"] { background: #fff0ee; color: #9e322c; }
+.forms-response-states { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .forms-review-feedback:not(:empty) { padding: 0 20px 12px; font-size: 13px; color: #1b6a43; }
 .forms-response-review { display: grid; gap: 10px; padding: 12px 20px 18px; border-top: 1px solid var(--op-line); }
 

@@ -1451,7 +1451,7 @@ export const promoteClubPortalMember = async (req, res) => {
           status: nextMembershipStatus,
         },
       }],
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: "after", updatePipeline: true },
     );
 
     await club.save();
@@ -1534,7 +1534,7 @@ export const updateClubPortalMember = async (req, res) => {
           scope: "club",
         },
       }],
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: "after", updatePipeline: true },
     );
 
     res.json({

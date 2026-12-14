@@ -6,6 +6,7 @@ import Form, { DEFAULT_FORM_SUCCESS_MESSAGE } from "../models/Form.js";
 import FormSubmission from "../models/FormSubmission.js";
 import { approvedStatus, assertFormCapacity, writeConfirmedResponse } from "../utils/formCapacity.js";
 import { formCsvRows } from "../utils/formCsv.js";
+import { createFormReceiptToken, deliverFormNotification, formNotificationKind } from "../utils/formNotifications.js";
 import { validateAnswers, validateDefinition } from "../utils/formValidation.js";
 import { isHostedEventOpen, matchesEventOwner } from "../utils/hostedEventRegistration.js";
 import { paginationMeta, parsePagination } from "../utils/pagination.js";
@@ -18,6 +19,12 @@ const SUBMISSION_ORDER = { submittedAt: -1, _id: -1 };
 const RESPONSE_STATUSES = new Set(["approved", "pending", "declined"]);
 const RECEIPT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const FORM_STATUSES = new Set(["draft", "live", "closed"]);
+const FORM_PICKER_FIELDS = "slug clubId eventId draft.title revision publishedVersion status";
+const FORM_SUMMARY_FIELDS = `${FORM_PICKER_FIELDS} updatedAt createdAt`;
+const RESPONSE_REVIEW_FIELDS = "version submittedAt status answers definition.title definition.fields.id definition.fields.label";
+const RESPONSE_DELIVERY_FIELDS = ["requested", "going", "rejected"]
+  .flatMap((kind) => [`emailDelivery.${kind}.state`, `emailDelivery.${kind}.updatedAt`])
+  .join(" ");
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const formMissing = () => httpError(404, "Form not found.");
@@ -28,9 +35,19 @@ const staleForm = () => Object.assign(
   { code: "FORM_UPDATED" },
 );
 const receiptHash = (token) => createHash("sha256").update(token).digest("hex");
-const responseView = ({ _id, version, submittedAt, definition, answers, status }) => ({
+const emailDeliveryView = (emailDelivery) => {
+  const delivery = {};
+  for (const kind of ["requested", "going", "rejected"]) {
+    const result = emailDelivery?.[kind];
+    if (result) delivery[kind] = { state: result.state, updatedAt: result.updatedAt };
+  }
+  return Object.keys(delivery).length ? { emailDelivery: delivery } : {};
+};
+const responseView = ({ _id, version, submittedAt, definition, answers, status, emailDelivery }) => ({
   id: String(_id), version, submittedAt, definition, answers, status: status ?? "approved",
+  ...emailDeliveryView(emailDelivery),
 });
+const queuedEmail = () => ({ state: "queued", updatedAt: new Date() });
 const confirmation = ({ successMessage, redirectUrl }) => ({
   message: successMessage || DEFAULT_FORM_SUCCESS_MESSAGE,
   ...(redirectUrl ? { redirectUrl } : {}),
@@ -45,7 +62,7 @@ const adminView = (form, count = 0) => ({
   draft: form.draft,
   publishedVersion: form.publishedVersion,
   status: form.status,
-  responseCount: count,
+  ...(count === null ? {} : { responseCount: count }),
   updatedAt: form.updatedAt,
   createdAt: form.createdAt,
 });
@@ -54,9 +71,23 @@ const withCount = async (form) => adminView(
   form, await FormSubmission.countDocuments({ formId: form._id }),
 );
 
+const formDetails = (req, form) => req.query?.view === "editor" ? adminView(form, null) : withCount(form);
+
 const formId = (req) => {
   if (!validId(req.params.id)) throw formMissing();
   return req.params.id;
+};
+
+const responseFilter = (req) => {
+  const id = formId(req);
+  if (!validId(req.params.responseId)) throw httpError(404, "Response not found.");
+  return { formId: id, _id: req.params.responseId };
+};
+
+const readFormResponse = async (filter) => {
+  const response = await FormSubmission.findOne(filter).lean();
+  if (!response) throw httpError(404, "Response not found.");
+  return response;
 };
 
 const readForm = async (id) => {
@@ -103,8 +134,20 @@ export async function listForms(req, res) {
     filter.$and = [{ $or: [{ eventId: null }, { eventId: forEvent }] }];
   }
   const meta = await paginate(req.query, Form.countDocuments(filter));
-  const forms = await Form.find(filter).select("-publishedDefinition -intakeSequence")
+  const { view } = req.query;
+  const projection = view === "picker" ? FORM_PICKER_FIELDS
+    : view === "summary" ? FORM_SUMMARY_FIELDS : "-publishedDefinition -intakeSequence";
+  const forms = await Form.find(filter).select(projection)
     .sort({ updatedAt: -1, _id: -1 }).skip((meta.page - 1) * meta.limit).limit(meta.limit).lean();
+  if (view === "picker") {
+    return res.json({
+      forms: forms.map((form) => {
+        const { id, slug, clubId, eventId, draft, revision, publishedVersion, status } = adminView(form);
+        return { id, slug, clubId, eventId, draft, revision, publishedVersion, status };
+      }),
+      ...meta,
+    });
+  }
   const counts = forms.length ? await FormSubmission.aggregate([
     { $match: { formId: { $in: forms.map((form) => form._id) } } },
     { $group: { _id: "$formId", count: { $sum: 1 } } },
@@ -124,7 +167,7 @@ export async function createForm(req, res) {
 }
 
 export async function getForm(req, res) {
-  return res.json({ form: await withCount(await readForm(formId(req))) });
+  return res.json({ form: await formDetails(req, await readForm(formId(req))) });
 }
 
 async function updateRevision(id, revision, changes, guard = {}) {
@@ -137,14 +180,15 @@ async function updateRevision(id, revision, changes, guard = {}) {
     if (!await Form.exists({ _id: id })) throw formMissing();
     throw formConflict();
   }
-  return withCount(form);
+  return form;
 }
 
 export async function saveFormDraft(req, res) {
   const id = formId(req);
   const revision = readRevision(req);
   const draft = validateDefinition(req.body?.definition);
-  return res.json({ form: await updateRevision(id, revision, { draft }) });
+  const form = await updateRevision(id, revision, { draft });
+  return res.json({ form: await formDetails(req, form) });
 }
 
 export async function publishForm(req, res) {
@@ -167,7 +211,7 @@ export async function publishForm(req, res) {
     publishedVersion: (current.publishedVersion ?? 0) + 1,
     status: "live",
   }, guard);
-  return res.json({ form });
+  return res.json({ form: await formDetails(req, form) });
 }
 
 export async function closeForm(req, res) {
@@ -176,7 +220,8 @@ export async function closeForm(req, res) {
   const current = await readForm(id);
   if (current.revision !== revision) throw formConflict();
   if (!current.publishedVersion) throw httpError(409, "Publish the form before closing it.");
-  return res.json({ form: await updateRevision(id, revision, { status: "closed" }) });
+  const form = await updateRevision(id, revision, { status: "closed" });
+  return res.json({ form: await formDetails(req, form) });
 }
 
 export async function listFormResponses(req, res) {
@@ -187,27 +232,27 @@ export async function listFormResponses(req, res) {
     if (!RESPONSE_STATUSES.has(status)) throw httpError(400, "Invalid response status filter.");
     filter.status = status === "approved" ? approvedStatus : status;
   }
-  const [meta, approvedCount] = await Promise.all([
-    paginate(req.query, FormSubmission.countDocuments(filter)),
-    FormSubmission.countDocuments({ formId: form._id, status: approvedStatus }),
-  ]);
-  const records = await FormSubmission.find(filter).sort(SUBMISSION_ORDER)
+  const approvedCountQuery = FormSubmission.countDocuments({ formId: form._id, status: approvedStatus }).exec();
+  const total = status === "approved" ? approvedCountQuery : FormSubmission.countDocuments(filter);
+  const [meta, approvedCount] = await Promise.all([paginate(req.query, total), approvedCountQuery]);
+  const recordsQuery = FormSubmission.find(filter).sort(SUBMISSION_ORDER)
     .skip((meta.page - 1) * meta.limit).limit(meta.limit).lean();
+  if (req.query.view === "review") {
+    recordsQuery.select(`${RESPONSE_REVIEW_FIELDS} ${RESPONSE_DELIVERY_FIELDS}`);
+  }
+  const records = await recordsQuery;
   return res.json({ responses: records.map(responseView), approvedCount, ...meta });
 }
 
 export async function reviewFormResponse(req, res) {
-  const { responseId } = req.params;
   const id = formId(req);
   const { status } = req.body ?? {};
   if (status !== "approved" && status !== "declined") {
     throw httpError(400, "Choose approved or declined.");
   }
-  const filter = { formId: id, _id: responseId };
+  const filter = responseFilter(req);
   const readResponse = async () => {
-    if (!validId(responseId)) throw httpError(404, "Response not found.");
-    const response = await FormSubmission.findOne(filter).lean();
-    if (!response) throw httpError(404, "Response not found.");
+    const response = await readFormResponse(filter);
     const current = response.status ?? "approved";
     if (current !== "pending" && current !== status) {
       throw httpError(409, "This response has already been reviewed.");
@@ -217,11 +262,21 @@ export async function reviewFormResponse(req, res) {
   const initial = await readResponse();
   if (initial.status !== "pending") return res.json({ response: responseView(initial) });
 
-  const finalize = async (seatOrdinal) => FormSubmission.findOneAndUpdate(
-    { ...filter, status: "pending" },
-    { $set: { status, ...(seatOrdinal === undefined ? {} : { seatOrdinal }) } },
-    { new: true, runValidators: true },
-  ).lean();
+  const notify = initial.definition.emailNotifications?.enabled;
+  let didFinalize = false;
+  const finalize = async (seatOrdinal) => {
+    const finalized = await FormSubmission.findOneAndUpdate(
+      { ...filter, status: "pending" },
+      { $set: {
+        status,
+        ...(seatOrdinal === undefined ? {} : { seatOrdinal }),
+        ...(notify ? { [`emailDelivery.${formNotificationKind(status)}`]: queuedEmail() } : {}),
+      } },
+      { new: true, runValidators: true },
+    ).lean();
+    didFinalize = Boolean(finalized);
+    return finalized;
+  };
 
   let response;
   if (status === "declined") {
@@ -252,7 +307,23 @@ export async function reviewFormResponse(req, res) {
       response = current;
     }
   }
-  return res.json({ response: responseView(response ?? await readResponse()) });
+  response ??= await readResponse();
+  if (notify && didFinalize) {
+    const delivery = await deliverFormNotification(response._id, { expectedStatus: status });
+    response.emailDelivery = delivery ?? response.emailDelivery;
+  }
+  return res.json({ response: responseView(response) });
+}
+
+export async function retryFormResponseEmail(req, res) {
+  const filter = responseFilter(req);
+  let response = await readFormResponse(filter);
+  if (response.emailDelivery?.[formNotificationKind(response.status)]) {
+    await deliverFormNotification(response._id, { retry: true, expectedStatus: response.status });
+    // The review may have finished since the first read. Keep status and delivery aligned.
+    response = await readFormResponse(filter);
+  }
+  return res.json({ response: responseView(response) });
 }
 
 export async function exportFormResponses(req, res) {
@@ -381,46 +452,59 @@ export async function submitForm(req, res) {
   if (!Number.isSafeInteger(version) || version < 1) throw httpError(400, "A valid form version is required.");
   if (form.publishedVersion !== version) throw staleForm();
   const { capacity, requireApproval } = form.publishedDefinition;
-  await assertFormCapacity(form._id, capacity);
+  if (!requireApproval) await assertFormCapacity(form._id, capacity);
 
   const validated = validateAnswers(form.publishedDefinition, answers);
   if (validated.malformed || Object.keys(validated.errors).length) {
+    if (requireApproval) await assertFormCapacity(form._id, capacity);
     return res.status(422).json({
       message: validated.malformed ? "Send answers for fields on this form." : "Check your answers and try again.",
       errors: validated.errors,
     });
   }
 
-  // Admit each submission atomically against the current version and status.
   // A request admitted before a close or publish can finish with its original snapshot.
-  const admitted = await Form.updateOne(
-    {
-      _id: form._id, status: "live", publishedVersion: version, eventId: form.eventId ?? null,
-      eventRegistration: form.eventId ? true : { $ne: true },
-    },
-    { $inc: { intakeSequence: 1 } },
-    { timestamps: false },
-  );
-  if (!admitted.matchedCount) {
+  const admissionFilter = {
+    _id: form._id, status: "live", publishedVersion: version, eventId: form.eventId ?? null,
+    eventRegistration: form.eventId ? true : { $ne: true },
+  };
+  // Pending responses reserve no seat. Approval records the intake sequence when it admits a seat.
+  const admitted = requireApproval
+    ? await Form.exists(admissionFilter)
+    : (await Form.updateOne(admissionFilter, { $inc: { intakeSequence: 1 } }, { timestamps: false })).matchedCount;
+  if (!admitted) {
     await publicForm(req.params.slug);
     throw staleForm();
   }
   const data = {
     formId: form._id, version, definition: form.publishedDefinition, answers: { ...validated.answers },
   };
+  const status = requireApproval ? "pending" : "approved";
+  const notify = form.publishedDefinition.emailNotifications?.enabled;
+  let receiptToken;
+  if (notify) {
+    data._id = randomBytes(12).toString("hex");
+    receiptToken = createFormReceiptToken(data._id);
+    data.emailDelivery = { [formNotificationKind(status)]: queuedEmail() };
+  } else if (requireApproval) {
+    receiptToken = randomBytes(32).toString("base64url");
+  }
+  if (receiptToken) data.receiptHash = receiptHash(receiptToken);
   if (requireApproval) {
+    // Check after admission so approvals during validation are included.
     await assertFormCapacity(form._id, capacity);
-    const receiptToken = randomBytes(32).toString("base64url");
-    await FormSubmission.create({ ...data, status: "pending", receiptHash: receiptHash(receiptToken) });
+    await FormSubmission.create({ ...data, status });
+    if (notify) await deliverFormNotification(data._id, { expectedStatus: status });
     return res.status(201).json({ success: true, status: "pending", receiptToken });
   }
   await writeConfirmedResponse(form._id, capacity,
-    (seatOrdinal) => FormSubmission.create({ ...data, status: "approved", seatOrdinal }),
+    (seatOrdinal) => FormSubmission.create({ ...data, status, seatOrdinal }),
     async () => {
       const current = await publicForm(req.params.slug);
       if (current.publishedVersion !== version) throw staleForm();
       return { capacity: current.publishedDefinition.capacity };
     },
   );
+  if (notify) await deliverFormNotification(data._id, { expectedStatus: status });
   return res.status(201).json({ success: true, status: "approved", ...confirmation(form.publishedDefinition) });
 }

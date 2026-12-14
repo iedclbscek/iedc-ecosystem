@@ -13,6 +13,19 @@ const fieldSchema = new Schema({
   options: [String],
 }, { _id: false, id: false });
 
+const notificationTemplateSchema = new Schema({
+  subject: String,
+  body: String,
+}, { _id: false, id: false });
+
+const emailNotificationsSchema = new Schema({
+  enabled: Boolean,
+  fieldId: String,
+  requested: notificationTemplateSchema,
+  going: notificationTemplateSchema,
+  rejected: notificationTemplateSchema,
+}, { _id: false, id: false });
+
 export const definitionSchema = new Schema({
   title: String,
   description: String,
@@ -21,6 +34,7 @@ export const definitionSchema = new Schema({
   capacity: { type: Number, default: null },
   redirectUrl: { type: String, default: "" },
   fields: [fieldSchema],
+  emailNotifications: emailNotificationsSchema,
 }, { _id: false });
 
 const formSchema = new Schema({

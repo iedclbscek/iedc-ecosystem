@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import FormFields from '../../../../shared/FormFields.jsx';
 import FormMarkdown from '../../../../shared/FormMarkdown.jsx';
@@ -242,16 +242,15 @@ function PublicForm({ slug }) {
     };
   }, [slug, attempt]);
 
-  function changeAnswer(id, value) {
+  const changeAnswer = useCallback((id, value) => {
     setAnswers((previous) => ({ ...previous, [id]: value }));
-    if (Object.hasOwn(errors, id)) {
-      setErrors((previous) => {
-        const remaining = { ...previous };
-        delete remaining[id];
-        return remaining;
-      });
-    }
-  }
+    setErrors((previous) => {
+      if (!Object.hasOwn(previous, id)) return previous;
+      const remaining = { ...previous };
+      delete remaining[id];
+      return remaining;
+    });
+  }, []);
 
   async function refreshForm(signal) {
     try {

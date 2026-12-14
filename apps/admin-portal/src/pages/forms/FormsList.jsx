@@ -22,8 +22,8 @@ export default function FormsList() {
   const scope = activeClub || 'organization';
   const workspaceName = (id) => id ? user?.workspaces?.find((club) => club.id === id)?.name || 'Club workspace' : 'IEDC workspace';
   const query = useQuery({
-    queryKey: ['forms', scope, search, page],
-    queryFn: ({ signal }) => fetchForms({ page, limit: pageSize, search, clubId: scope }, signal),
+    queryKey: ['forms', 'summary', scope, search, page],
+    queryFn: ({ signal }) => fetchForms({ view: 'summary', page, limit: pageSize, search, clubId: scope }, signal),
     retry: false,
   });
   const create = useMutation({

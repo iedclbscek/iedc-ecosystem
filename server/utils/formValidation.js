@@ -1,3 +1,5 @@
+import { normalizeOtpRecipient } from "./otpRecipient.js";
+
 const FIELD_TYPES = new Set([
   "text", "textarea", "email", "tel", "number", "date", "select", "radio", "checkbox",
 ]);
@@ -30,6 +32,31 @@ function validateRedirectUrl(value) {
     invalid("Redirect URL must be an absolute HTTPS URL without credentials.");
   }
   return value;
+}
+
+function validateEmailNotifications(value, fields, publish) {
+  if (!isFormObject(value) || typeof value.enabled !== "boolean") {
+    invalid("Email notifications must have an enabled flag.");
+  }
+  const { enabled } = value;
+  const fieldId = text(value.fieldId ?? "", 64, "Notification recipient field ID");
+  if (publish && enabled && !fields.some((field) =>
+    field.id === fieldId && field.type === "email" && field.required
+  )) {
+    invalid("Select a required Email field for notifications before publishing.");
+  }
+  const notifications = { enabled, fieldId };
+  for (const [kind, label] of [["requested", "Requested"], ["going", "Going"], ["rejected", "Rejected"]]) {
+    const template = value[kind] ?? {};
+    if (!isFormObject(template)) invalid(`${label} email template must be an object.`);
+    const subject = text(template.subject ?? "", 160, `${label} email subject`);
+    const body = text(template.body ?? "", 2000, `${label} email body`);
+    if (publish && enabled && (!subject || !body)) {
+      invalid(`Add a subject and body for the ${label} email before publishing.`);
+    }
+    notifications[kind] = { subject, body };
+  }
+  return notifications;
 }
 
 export function validateDefinition(value, { publish = false } = {}) {
@@ -65,7 +92,7 @@ export function validateDefinition(value, { publish = false } = {}) {
     }
     return { id: field.id, type: field.type, label, helpText, required: field.required, options };
   });
-  const { requireApproval = false, capacity = null, redirectUrl = "" } = value;
+  const { requireApproval = false, capacity = null, redirectUrl = "", emailNotifications } = value;
   if (typeof requireApproval !== "boolean") invalid("Require approval must be true or false.");
   if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 10000)) {
     invalid("Capacity must be a whole number between 1 and 10000 or null.");
@@ -78,6 +105,9 @@ export function validateDefinition(value, { publish = false } = {}) {
     capacity,
     redirectUrl: validateRedirectUrl(redirectUrl),
     fields,
+    ...(emailNotifications === undefined ? {} : {
+      emailNotifications: validateEmailNotifications(emailNotifications, fields, publish),
+    }),
   };
 }
 
@@ -130,6 +160,13 @@ export function validateAnswers(definition, value) {
     if (error) errors[field.id] = error;
     else if (typeof raw === "string" && raw.trim() !== "") answers[field.id] = raw.trim();
     else if (Array.isArray(raw) && raw.length) answers[field.id] = raw;
+  }
+  const { emailNotifications } = definition;
+  if (emailNotifications?.enabled) {
+    const { fieldId } = emailNotifications;
+    if (!errors[fieldId] && !normalizeOtpRecipient(value[fieldId])) {
+      errors[fieldId] = "Enter one valid email address.";
+    }
   }
   return { answers, errors, malformed };
 }

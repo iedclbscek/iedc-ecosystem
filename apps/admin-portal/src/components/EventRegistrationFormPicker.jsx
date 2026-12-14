@@ -32,7 +32,7 @@ export default function EventRegistrationFormPicker({ clubId, eventId, selected,
   const query = useQuery({
     queryKey: ['forms', 'event-picker', scope, forEvent, search, page],
     queryFn: ({ signal }) => fetchForms({
-      clubId: scope, forEvent, status: 'live', page, limit: 10, search,
+      view: 'picker', clubId: scope, forEvent, status: 'live', page, limit: 10, search,
     }, signal),
     enabled: open && term === search,
     retry: false,

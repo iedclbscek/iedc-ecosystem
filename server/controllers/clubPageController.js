@@ -51,7 +51,7 @@ export const saveClubPageDraft=async(req,res)=>{try{
 const publication=(withdraw)=>async(req,res)=>{try{
  await scoped(req,'pagePublish');const expectedRevision=revision(req.body,['expectedRevision']);
  // Copy the stored draft in the same atomic write that checks its revision.
- const page=await ClubPage.findOneAndUpdate({clubId:new mongoose.Types.ObjectId(req.params.clubId),revision:expectedRevision,...(withdraw?{published:{$ne:null}}:{})},[{$set:{published:withdraw?null:'$draft',adopted:true,publishedBy:String(req.user.id),publishedAt:new Date(),revision:{$add:['$revision',1]},updatedAt:new Date()}}],{new:true});
+ const page=await ClubPage.findOneAndUpdate({clubId:new mongoose.Types.ObjectId(req.params.clubId),revision:expectedRevision,...(withdraw?{published:{$ne:null}}:{})},[{$set:{published:withdraw?null:'$draft',adopted:true,publishedBy:String(req.user.id),publishedAt:new Date(),revision:{$add:['$revision',1]},updatedAt:new Date()}}],{returnDocument:'after',updatePipeline:true});
  if(!page)await missingUpdate(req.params.clubId);res.json({page});
 }catch(error){respond(res,error);}};
 export const publishClubPage=publication(false);

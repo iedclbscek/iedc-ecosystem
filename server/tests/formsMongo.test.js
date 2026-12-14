@@ -4,6 +4,7 @@ import { once } from "node:events";
 import test from "node:test";
 import express from "express";
 import mongoose from "mongoose";
+import nodemailer from "nodemailer";
 import Event from "../models/Event.js";
 import Form from "../models/Form.js";
 import FormSubmission from "../models/FormSubmission.js";
@@ -64,6 +65,115 @@ test("Forms approvals and capacity against real MongoDB", { skip: !mongoUri }, a
   const receipt = (form, token) => request(`${publicPath(form)}/receipts/${token}`);
   const review = (form, response, status) => request(`${adminPath(form)}/responses/${response.id}`, "PATCH", { status });
 
+  await t.test("compact admin form views preserve filters and historical response fields", async () => {
+    const draft = { ...definition, title: "Compact view workshop" };
+    const form = await makeForm();
+    await Form.updateOne({ _id: form._id }, { $set: { draft } });
+    const historical = { ...definition, fields: [{ ...definition.fields[0], label: "Historical name" }] };
+    const [legacy, approved] = await FormSubmission.create([
+      { formId: form._id, version: 1, definition: historical, answers: { name: "First" },
+        submittedAt: new Date("2025-01-01") },
+      { formId: form._id, version: 1, definition: historical, answers: { name: "Second" }, status: "approved",
+        submittedAt: new Date("2025-01-02"), receiptHash: "private",
+        emailDelivery: { going: { state: "sending", updatedAt: new Date("2025-01-03"), claimId: "private" } } },
+      { formId: form._id, version: 1, definition: historical, answers: { name: "Third" }, status: "pending" },
+    ]);
+
+    const list = "/admin?search=Compact%20view&status=live&forEvent=new&clubId=organization";
+    const responseList = `${adminPath(form)}/responses?status=approved&limit=1`;
+    const anonymous = await fetch(origin + list + "&view=summary");
+    assert.equal(anonymous.status, 401);
+    await anonymous.text();
+
+    const fullList = await request(list);
+    assert.equal(fullList.status, 200);
+    const [fullForm] = fullList.body.forms;
+    assert.equal(fullForm.id, String(form._id));
+    assert.equal(fullForm.responseCount, 3);
+    assert.equal(fullForm.draft.description, definition.description);
+    const summary = await request(list + "&view=summary");
+    assert.deepEqual(summary.body, { ...fullList.body, forms: [{ ...fullForm, draft: { title: draft.title } }] });
+
+    const calls = [];
+    const originalDebug = mongoose.get("debug");
+    mongoose.set("debug", (collection, method) => {
+      if (collection === FormSubmission.collection.name) calls.push(method);
+    });
+    try {
+      const picker = await request(list + "&view=picker");
+      assert.equal(picker.status, 200);
+      const [item] = picker.body.forms;
+      assert.equal(item.id, fullForm.id);
+      assert.deepEqual(item.draft, { title: draft.title });
+      assert.equal(item.eventId, null);
+      assert.equal(Object.hasOwn(item, "responseCount"), false);
+      assert.deepEqual(calls, []);
+
+      const compact = await request(responseList + "&view=review");
+      assert.equal(compact.status, 200);
+      assert.equal(calls.filter((method) => method === "countDocuments").length, 1);
+      calls.length = 0;
+      const pending = await request(`${adminPath(form)}/responses?status=pending&view=review`);
+      assert.equal(pending.status, 200);
+      assert.equal(pending.body.total, 1);
+      assert.equal(pending.body.approvedCount, 2);
+      assert.equal(calls.filter((method) => method === "countDocuments").length, 2);
+
+      const full = await request(responseList);
+      const [response] = full.body.responses;
+      assert.equal(response.id, String(approved._id));
+      assert.equal(response.definition.description, definition.description);
+      assert.deepEqual(compact.body, {
+        ...full.body,
+        responses: [{ ...response, definition: {
+          title: historical.title, fields: [{ id: "name", label: "Historical name" }],
+        } }],
+      });
+      assert.deepEqual(compact.body.responses[0].emailDelivery.going, {
+        state: "sending", updatedAt: "2025-01-03T00:00:00.000Z",
+      });
+      assert.equal(Object.hasOwn(compact.body.responses[0], "receiptHash"), false);
+      assert.equal(compact.body.total, 2);
+      assert.equal(compact.body.approvedCount, 2);
+      const secondPage = await request(responseList + "&view=review&page=2");
+      assert.equal(secondPage.body.responses[0].id, String(legacy._id));
+      assert.equal(secondPage.body.responses[0].status, "approved");
+
+      const fullDetail = await request(adminPath(form));
+      assert.equal(fullDetail.status, 200);
+      const { responseCount, ...editorForm } = fullDetail.body.form;
+      assert.equal(responseCount, 3);
+      assert.equal(editorForm.draft.description, definition.description);
+      assert.deepEqual(editorForm.draft.fields, definition.fields);
+
+      calls.length = 0;
+      const editorPath = (action = "") => adminPath(form) + action + "?view=editor";
+      const detail = await request(editorPath());
+      assert.equal(detail.status, 200);
+      assert.deepEqual(detail.body.form, editorForm);
+
+      const saved = await request(editorPath(), "PATCH", {
+        revision: editorForm.revision,
+        definition: { ...draft, title: "Updated workshop" },
+      });
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.form.draft.title, "Updated workshop");
+      const published = await request(editorPath("/publish"), "POST", { revision: saved.body.form.revision });
+      assert.equal(published.status, 200);
+      assert.equal(published.body.form.publishedVersion, editorForm.publishedVersion + 1);
+      const closed = await request(editorPath("/close"), "POST", { revision: published.body.form.revision });
+      assert.equal(closed.status, 200);
+      assert.equal(closed.body.form.status, "closed");
+      for (const result of [saved, published, closed]) {
+        assert.equal(Object.hasOwn(result.body.form, "responseCount"), false);
+        assert.deepEqual(result.body.form.draft.fields, definition.fields);
+      }
+      assert.deepEqual(calls, []);
+    } finally {
+      mongoose.set("debug", originalDebug);
+    }
+  });
+
   await t.test("parallel public writes contest the last seat after a legacy response", async () => {
     const form = await makeForm({ capacity: 2 });
     await FormSubmission.create({ formId: form._id, version: 1, definition, answers: { name: "Historical" } });
@@ -92,6 +202,11 @@ test("Forms approvals and capacity against real MongoDB", { skip: !mongoUri }, a
     assert.equal(saved.status, 200);
     const publish = await request(`${adminPath(form)}/publish`, "POST", { revision: saved.body.form.revision });
     assert.equal(publish.status, 409);
+    const editorPublish = await request(`${adminPath(form)}/publish?view=editor`, "POST", {
+      revision: saved.body.form.revision,
+    });
+    assert.deepEqual(editorPublish.body, publish.body);
+    assert.equal(editorPublish.status, 409);
     assert.equal((await Form.findById(form._id).lean()).publishedDefinition.capacity, 2);
   });
 
@@ -183,5 +298,107 @@ test("Forms approvals and capacity against real MongoDB", { skip: !mongoUri }, a
     const records = await FormSubmission.find({ formId: form._id }).lean();
     assert.equal(records.length, 1);
     assert.equal(records[0].seatOrdinal, 1);
+  });
+
+  await t.test("notification routes use versioned templates and retry only the current outcome", async (t) => {
+    const settings = {
+      JWT_SECRET: "form-email-test-secret",
+      EMAIL_USER: "sender@example.test",
+      EMAIL_PASS: "form-email-test-password",
+      EMAIL_FROM: "sender@example.test",
+      FORMS_PUBLIC_ORIGIN: "https://forms.example.test",
+    };
+    const original = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, settings);
+    t.after(() => {
+      for (const [key, value] of Object.entries(original)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+    const messages = [];
+    let failRequested = true;
+    t.mock.method(nodemailer, "createTransport", () => ({
+      async sendMail(message) {
+        messages.push(message);
+        if (failRequested && message.subject === "Requested Registration") throw new Error("synthetic SMTP failure");
+      },
+    }));
+    const emailNotifications = {
+      enabled: true,
+      fieldId: "email",
+      requested: {
+        subject: "Requested {{formTitle}}",
+        body: "Your request is under review. [Bad](https://example.invalid/?return={{statusLink}}) [Check]({{statusLink}})",
+      },
+      going: { subject: "Going {{formTitle}}", body: "[View your status]({{statusLink}})" },
+      rejected: { subject: "Rejected {{formTitle}}", body: "Your request was declined." },
+    };
+    const fields = [
+      ...definition.fields,
+      { id: "email", type: "email", label: "Email", helpText: "", required: true, options: [] },
+    ];
+    const form = await makeForm({ requireApproval: true, fields, emailNotifications });
+    const submitEmail = (target, name, email) => request(`${publicPath(target)}/submissions`, "POST", {
+      version: target.publishedVersion, answers: { name, email },
+    });
+    const responses = async (target) => (await request(`${adminPath(target)}/responses`)).body.responses;
+    const retry = (target, response) => request(`${adminPath(target)}/responses/${response.id}/retry-email`, "POST");
+    const get = await request(publicPath(form));
+    assert.equal(Object.hasOwn(get.body.form.definition, "emailNotifications"), false);
+    assert.equal((await submitEmail(form, "Invalid", "invalid@-example.test")).status, 422);
+    assert.equal(messages.length, 0);
+
+    const pending = await submitEmail(form, "Ada", " ADA@Example.test ");
+    assert.equal(pending.status, 201);
+    const token = pending.body.receiptToken;
+    assert.deepEqual((await receipt(form, token)).body, { status: "pending" });
+    assert.equal(messages[0].to, "ada@example.test");
+    assert.ok(messages[0].html.includes(`https://forms.example.test/forms/${form.slug}/status/${token}`));
+    assert.ok(messages[0].html.includes(`href="https://forms.example.test/forms/${form.slug}/status/${token}"`));
+    assert.doesNotMatch(messages[0].html, /href="https:\/\/example\.invalid\//);
+    let [response] = await responses(form);
+    assert.equal(response.emailDelivery.requested.state, "failed");
+    assert.equal(Object.hasOwn(response, "receiptHash"), false);
+    assert.equal(Object.hasOwn(response.emailDelivery.requested, "claimId"), false);
+    assert.equal((await retry(await makeForm(), response)).status, 404);
+
+    failRequested = false;
+    await Promise.all([retry(form, response), retry(form, response)]);
+    [response] = await responses(form);
+    assert.equal(response.emailDelivery.requested.state, "sent");
+    assert.equal(messages.filter(({ subject }) => subject === "Requested Registration").length, 2);
+
+    const saved = await request(adminPath(form), "PATCH", {
+      revision: form.revision,
+      definition: { ...definition, title: "Version two", fields, requireApproval: true, emailNotifications },
+    });
+    assert.equal(saved.status, 200);
+    assert.equal((await request(`${adminPath(form)}/publish`, "POST", { revision: saved.body.form.revision })).status, 200);
+    await Promise.all([review(form, response, "approved"), review(form, response, "approved")]);
+    [response] = await responses(form);
+    assert.equal(response.status, "approved");
+    assert.equal(response.emailDelivery.going.state, "sent");
+    assert.equal(messages.filter(({ subject }) => subject === "Going Registration").length, 1);
+    assert.equal((await receipt(form, token)).body.redirectUrl, definition.redirectUrl);
+    const retried = await retry(form, response);
+    assert.deepEqual(retried.body.response, response);
+    assert.equal(messages.length, 3);
+
+    const current = await Form.findById(form._id).lean();
+    assert.equal((await submitEmail(current, "Grace", "grace@example.test")).status, 201);
+    const rejected = (await responses(form)).find(({ status }) => status === "pending");
+    const declined = await review(form, rejected, "declined");
+    assert.equal(declined.body.response.emailDelivery.rejected.state, "sent");
+    assert.equal(messages.at(-1).subject, "Rejected Version two");
+
+    const automatic = await makeForm({ fields, emailNotifications });
+    const confirmed = await submitEmail(automatic, "Lin", "lin@example.test");
+    assert.equal(confirmed.status, 201);
+    assert.equal(confirmed.body.status, "approved");
+    const [autoResponse] = await responses(automatic);
+    assert.equal(autoResponse.emailDelivery.going.state, "sent");
+    const autoToken = /\/status\/([A-Za-z0-9_-]{43})/.exec(messages.at(-1).html)[1];
+    assert.equal((await receipt(automatic, autoToken)).body.status, "approved");
   });
 });

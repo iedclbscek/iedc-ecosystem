@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useBlocker, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -21,6 +21,88 @@ const types = {
   number: 'Number', date: 'Date', select: 'Dropdown', radio: 'Single choice', checkbox: 'Multiple choice',
 };
 const choiceTypes = new Set(['select', 'radio', 'checkbox']);
+// Stable sensor options keep drag activators from rebuilding during edits.
+const pointerOptions = { activationConstraint: { distance: 5 } };
+const keyboardOptions = { coordinateGetter: sortableKeyboardCoordinates };
+
+const emailOutcomes = {
+  requested: {
+    label: 'Requested',
+    description: 'Sent when a registration is submitted for approval.',
+    subject: 'Registration requested for {{formTitle}}',
+    body: 'We received your registration for **{{formTitle}}**. It is pending approval.\n\n[Check your registration status]({{statusLink}})',
+  },
+  going: {
+    label: 'Going',
+    description: 'Sent when a registration is confirmed automatically or approved manually.',
+    subject: 'Registration confirmed for {{formTitle}}',
+    body: 'Your registration for **{{formTitle}}** is confirmed.\n\n[View your registration]({{statusLink}})',
+  },
+  rejected: {
+    label: 'Rejected',
+    description: 'Sent when a registration is declined.',
+    subject: 'Registration declined for {{formTitle}}',
+    body: 'Your registration for **{{formTitle}}** was declined.\n\n[View your registration status]({{statusLink}})',
+  },
+};
+
+function emailFields(fields) {
+  return fields.filter(({ type, required }) => type === 'email' && required);
+}
+
+function FormEmailSettings({ settings, fields, disabled, onChange }) {
+  const [outcome, setOutcome] = useState('requested');
+  const recipients = emailFields(fields);
+  const fieldId = recipients.some(({ id }) => id === settings?.fieldId) ? settings.fieldId : '';
+  const template = settings?.[outcome];
+  const { label, description } = emailOutcomes[outcome];
+
+  function toggle(enabled) {
+    const defaults = Object.fromEntries(Object.entries(emailOutcomes).map(([key, { subject, body }]) => [key, { subject, body }]));
+    onChange({ fieldId: '', ...defaults, ...settings, enabled });
+  }
+
+  function updateTemplate(change) {
+    onChange({ ...settings, [outcome]: { ...template, ...change } });
+  }
+
+  return <section className="op-card" aria-labelledby="email-settings-heading">
+    <header className="op-card-head"><h2 id="email-settings-heading">Registration emails</h2></header>
+    <fieldset className="forms-settings" disabled={disabled}>
+      <FormSwitch label="Send registration emails" checked={Boolean(settings?.enabled)} onChange={toggle} />
+      {settings?.enabled && <>
+        <p className="forms-field-help">Publish to apply changes. Existing registrations keep their original email settings.</p>
+        <label className="op-field">Recipient email field
+          <select value={fieldId} disabled={!recipients.length} aria-describedby="form-email-recipient-help"
+            onChange={(event) => onChange({ ...settings, fieldId: event.target.value })}>
+            <option value="">Choose an Email question</option>
+            {recipients.map(({ id, label }) => <option key={id} value={id}>
+              {label || `Question ${fields.findIndex((field) => field.id === id) + 1}`}
+            </option>)}
+          </select>
+          <span className="forms-field-help" id="form-email-recipient-help">
+            {recipients.length ? 'Choose the question that asks for the registrant’s email address.'
+              : 'Add an Email question and turn on Required to select it here.'}
+          </span>
+        </label>
+        <div className="op-actions" role="group" aria-label="Email template">
+          {Object.entries(emailOutcomes).map(([key, { label: name }]) => <button type="button" key={key}
+            className={outcome === key ? 'op-primary' : 'op-secondary'} aria-pressed={outcome === key}
+            onClick={() => setOutcome(key)}>{name}</button>)}
+        </div>
+        <p className="forms-field-help">{description}</p>
+        <label className="op-field">{label} email subject
+          <input value={template?.subject ?? ''} maxLength={160} onChange={(event) => updateTemplate({ subject: event.target.value })} />
+        </label>
+        <FormsMarkdownEditor key={outcome} label={`${label} email body`} value={template?.body ?? ''} onChange={(body) => updateTemplate({ body })} />
+        <p className="forms-field-help">
+          Use <code>{'{{formTitle}}'}</code> in the subject or body. To place the private status link in the body, use
+          {' '}<code>{'[View status]({{statusLink}})'}</code>. Otherwise the link appears in the email footer.
+        </p>
+      </>}
+    </fieldset>
+  </section>;
+}
 
 function FormSwitch({ label, checked, onChange }) {
   return <label className="forms-switch">
@@ -30,15 +112,11 @@ function FormSwitch({ label, checked, onChange }) {
   </label>;
 }
 
-function FieldEditor({ field, index, count, disabled, update, move, remove }) {
+const FieldEditor = memo(function FieldEditor({ field, index, count, disabled, updateField, move, removeField }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: field.id, disabled,
   });
   const name = field.label || `Question ${index + 1}`;
-
-  function setType(type) {
-    update({ type, options: choiceTypes.has(type) ? field.options : [] });
-  }
 
   return <li ref={setNodeRef} className="op-card forms-question" data-dragging={isDragging}
     style={{ transform: CSS.Transform.toString(transform), transition }}>
@@ -49,43 +127,59 @@ function FieldEditor({ field, index, count, disabled, update, move, remove }) {
         <h3>{name}</h3>
       </div>
       <div className="op-actions">
-        <button type="button" className="op-icon" aria-label={`Move ${name} up`} disabled={disabled || index === 0} onClick={() => move(index - 1)}><ArrowUp size={16} /></button>
-        <button type="button" className="op-icon" aria-label={`Move ${name} down`} disabled={disabled || index === count - 1} onClick={() => move(index + 1)}><ArrowDown size={16} /></button>
-        <button type="button" className="op-icon danger" aria-label={`Remove ${name}`} disabled={disabled} onClick={remove}><Trash2 size={16} /></button>
+        <button type="button" className="op-icon" aria-label={`Move ${name} up`} disabled={disabled || index === 0} onClick={() => move(index, index - 1)}><ArrowUp size={16} /></button>
+        <button type="button" className="op-icon" aria-label={`Move ${name} down`} disabled={disabled || index === count - 1} onClick={() => move(index, index + 1)}><ArrowDown size={16} /></button>
+        <button type="button" className="op-icon danger" aria-label={`Remove ${name}`} disabled={disabled} onClick={() => removeField(field.id)}><Trash2 size={16} /></button>
       </div>
     </header>
-    <fieldset className="forms-settings" disabled={disabled}>
-      <div className="forms-question-columns">
-        <label className="op-field">Question label<input value={field.label} maxLength={160} onChange={(event) => update({ label: event.target.value })} /></label>
-        <label className="op-field">Field type<select value={field.type} onChange={(event) => setType(event.target.value)}>
-          {Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-      </div>
-      <label className="op-field">Help text<input value={field.helpText} maxLength={500} onChange={(event) => update({ helpText: event.target.value })} /></label>
-      {choiceTypes.has(field.type) && <div className="forms-options">
-        {field.options.map((option, optionIndex) => <div className="forms-option" key={optionIndex}>
-          <label className="op-field">Option {optionIndex + 1}<input value={option} maxLength={160} onChange={(event) => update({ options: field.options.map((value, position) => position === optionIndex ? event.target.value : value) })} /></label>
-          <button type="button" className="op-icon danger" aria-label={`Remove option ${optionIndex + 1}`} onClick={() => update({ options: field.options.filter((_, position) => position !== optionIndex) })}><X size={15} /></button>
-        </div>)}
-        <button type="button" className="op-secondary" disabled={field.options.length >= 30} onClick={() => update({ options: [...field.options, ''] })}><Plus size={15} /> Add option</button>
-      </div>}
-      <FormSwitch label="Required" checked={field.required} onChange={(required) => update({ required })} />
-    </fieldset>
+    <FieldSettings field={field} disabled={disabled} updateField={updateField} />
   </li>;
-}
+});
+
+const FieldSettings = memo(function FieldSettings({ field, disabled, updateField }) {
+  function update(patch) {
+    updateField(field.id, patch);
+  }
+
+  function setType(type) {
+    update({ type, options: choiceTypes.has(type) ? field.options : [] });
+  }
+
+  return <fieldset className="forms-settings" disabled={disabled}>
+    <div className="forms-question-columns">
+      <label className="op-field">Question label<input value={field.label} maxLength={160} onChange={(event) => update({ label: event.target.value })} /></label>
+      <label className="op-field">Field type<select value={field.type} onChange={(event) => setType(event.target.value)}>
+        {Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+    </div>
+    <label className="op-field">Help text<input value={field.helpText} maxLength={500} onChange={(event) => update({ helpText: event.target.value })} /></label>
+    {choiceTypes.has(field.type) && <div className="forms-options">
+      {field.options.map((option, optionIndex) => <div className="forms-option" key={optionIndex}>
+        <label className="op-field">Option {optionIndex + 1}<input value={option} maxLength={160} onChange={(event) => update({ options: field.options.map((value, position) => position === optionIndex ? event.target.value : value) })} /></label>
+        <button type="button" className="op-icon danger" aria-label={`Remove option ${optionIndex + 1}`} onClick={() => update({ options: field.options.filter((_, position) => position !== optionIndex) })}><X size={15} /></button>
+      </div>)}
+      <button type="button" className="op-secondary" disabled={field.options.length >= 30} onClick={() => update({ options: [...field.options, ''] })}><Plus size={15} /> Add option</button>
+    </div>}
+    <FormSwitch label="Required" checked={field.required} onChange={(required) => update({ required })} />
+  </fieldset>;
+});
 
 function Preview({ definition, onClose }) {
   const [answers, setAnswers] = useState({});
   const [errors, setErrors] = useState({});
   const [submitted, setSubmitted] = useState(false);
-  const preview = {
+  const preview = useMemo(() => ({
     ...definition,
     fields: definition.fields.map((field, index) => ({
       ...field,
       label: field.label || `Question ${index + 1}`,
       options: [...new Set(field.options.map((option) => option.trim()).filter(Boolean))],
     })),
-  };
+  }), [definition]);
+  const changeAnswer = useCallback((id, value) => {
+    setAnswers((previous) => ({ ...previous, [id]: value }));
+    setErrors((previous) => ({ ...previous, [id]: undefined }));
+  }, []);
 
   return <PortalDialog label="Form preview" onClose={onClose}>
     <header className="op-dialog-head">
@@ -107,10 +201,7 @@ function Preview({ definition, onClose }) {
         <button type="button" className="op-secondary" onClick={() => setSubmitted(false)}>Back to preview</button>
       </> : <>
         {preview.description && <FormMarkdown text={preview.description} className="forms-markdown" />}
-        <FormFields definition={preview} answers={answers} errors={errors} onChange={(id, value) => {
-          setAnswers((previous) => ({ ...previous, [id]: value }));
-          setErrors((previous) => ({ ...previous, [id]: undefined }));
-        }} />
+        <FormFields definition={preview} answers={answers} errors={errors} onChange={changeAnswer} />
         <button type="submit" className="op-primary" disabled={!preview.fields.length}>Test submission</button>
       </>}
     </form>
@@ -137,6 +228,18 @@ function publishProblem(definition) {
       const options = field.options.map((option) => option.trim());
       if (!options.length || options.includes('') || new Set(options).size !== options.length) {
         return `Enter at least one option for “${field.label}” and give each option a unique name.`;
+      }
+    }
+  }
+  const { emailNotifications } = definition;
+  if (emailNotifications?.enabled) {
+    if (!emailFields(definition.fields).some(({ id }) => id === emailNotifications.fieldId)) {
+      return 'Choose a required Email question as the recipient field before publishing.';
+    }
+    for (const [outcome, { label }] of Object.entries(emailOutcomes)) {
+      const template = emailNotifications[outcome];
+      if (!template?.subject?.trim() || !template?.body?.trim()) {
+        return `Enter a subject and body for the ${label} email before publishing.`;
       }
     }
   }
@@ -176,9 +279,12 @@ function Editor({ initial }) {
   const busy = Boolean(working);
   const blocker = useBlocker(() => (dirty || lock.current) && !approvedLeave.current);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(PointerSensor, pointerOptions),
+    useSensor(KeyboardSensor, keyboardOptions),
   );
+  // Keep the sortable context stable while question text changes.
+  const orderedFieldIds = JSON.stringify(draft.fields.map(({ id }) => id));
+  const sortableItems = useMemo(() => JSON.parse(orderedFieldIds), [orderedFieldIds]);
   const shareUrl = record.publishedVersion ? publicFormUrl(record.slug) : '';
 
   useEffect(() => {
@@ -252,13 +358,21 @@ function Editor({ initial }) {
     }
   }
 
-  function edit(change) {
+  const edit = useCallback((change) => {
     if (!lock.current) setDraft((previous) => ({ ...previous, ...change(previous) }));
-  }
+  }, []);
 
-  function move(from, to) {
+  const move = useCallback((from, to) => {
     if (from >= 0 && to >= 0 && from !== to) edit(({ fields }) => ({ fields: arrayMove(fields, from, to) }));
-  }
+  }, [edit]);
+
+  const updateField = useCallback((id, patch) => {
+    edit(({ fields }) => ({ fields: fields.map((field) => field.id === id ? { ...field, ...patch } : field) }));
+  }, [edit]);
+
+  const removeField = useCallback((id) => {
+    edit(({ fields }) => ({ fields: fields.filter((field) => field.id !== id) }));
+  }, [edit]);
 
   function addQuestion() {
     const id = crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -339,6 +453,8 @@ function Editor({ initial }) {
         </div>
       </fieldset>
     </section>
+    <FormEmailSettings settings={draft.emailNotifications} fields={draft.fields} disabled={busy}
+      onChange={(emailNotifications) => edit(() => ({ emailNotifications }))} />
     <section className="forms-questions" aria-labelledby="forms-questions-heading">
       <header className="op-header">
         <h2 className="op-section-title" id="forms-questions-heading">Questions <span className="op-caption">{draft.fields.length}/30</span></h2>
@@ -348,12 +464,10 @@ function Editor({ initial }) {
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={({ active, over }) => {
         if (over) move(draft.fields.findIndex(({ id }) => id === active.id), draft.fields.findIndex(({ id }) => id === over.id));
       }}>
-        <SortableContext items={draft.fields.map(({ id }) => id)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={sortableItems} strategy={verticalListSortingStrategy}>
           <ol className="forms-question-list">
             {draft.fields.map((field, index) => <FieldEditor key={field.id} field={field} index={index} count={draft.fields.length} disabled={busy}
-              update={(patch) => edit(({ fields }) => ({ fields: fields.map((item) => item.id === field.id ? { ...item, ...patch } : item) }))}
-              move={(to) => move(index, to)}
-              remove={() => edit(({ fields }) => ({ fields: fields.filter(({ id }) => id !== field.id) }))} />)}
+              updateField={updateField} move={move} removeField={removeField} />)}
           </ol>
         </SortableContext>
       </DndContext>
