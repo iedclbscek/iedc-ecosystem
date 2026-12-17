@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, LogIn, LogOut } from 'lucide-react';
 import { findMakerspaceMember, recordMakerspaceVisit } from '../services/makerspaceService';
+import MakerspaceActionButton from './MakerspaceActionButton';
 import VisitorVisit from './VisitorVisit';
 import './makerspace-access.css';
 
@@ -113,7 +114,6 @@ function StudentVisit({ busy, setBusy }) {
   }
 
   const action = member && actions[member.nextAction];
-  const buttonDisabled = busy || cooldown > 0;
   return (
     <>
         {complete ? (
@@ -127,9 +127,8 @@ function StudentVisit({ busy, setBusy }) {
             <h1 id="makerspace-title" tabIndex={-1} ref={heading}>{action.label}</h1>
             <p className="makerspace-member"><span>{member.displayName}</span> · {member.currentStatus === 'IN' ? 'Currently checked in' : 'Currently checked out'}</p>
             {notice && <p className="makerspace-notice" role="alert">{notice.message}</p>}
-            <button type="button" className="makerspace-button" disabled={buttonDisabled} onClick={confirmVisit}>
-              {busy ? action.pending : action.label} <action.Icon size={19} aria-hidden="true" />
-            </button>
+            <MakerspaceActionButton busy={busy} disabled={cooldown > 0} pendingLabel={action.pending}
+              icon={action.Icon} onClick={confirmVisit}>{action.label}</MakerspaceActionButton>
             <button type="button" className="makerspace-text-action" disabled={busy} onClick={() => editIdentifier(true)}>Use a different ID</button>
           </div>
         ) : (
@@ -147,10 +146,10 @@ function StudentVisit({ busy, setBusy }) {
                 }} />
             </div>
             {notice && <p className="makerspace-notice" id="makerspace-notice" role="alert">{notice.message}</p>}
-            <button className="makerspace-button" disabled={buttonDisabled} type="submit">
-              {busy ? 'Checking…' : notice?.type === 'changed' ? 'Check status again' : notice?.type === 'missing' ? 'Try again' : 'Continue'}
-              <ArrowRight size={19} aria-hidden="true" />
-            </button>
+            <MakerspaceActionButton busy={busy} disabled={cooldown > 0} pendingLabel="Checking ID…"
+              icon={ArrowRight} type="submit">
+              {notice?.type === 'changed' ? 'Check status again' : notice?.type === 'missing' ? 'Try again' : 'Continue'}
+            </MakerspaceActionButton>
             {notice?.type === 'missing' && <a className="makerspace-text-action" href="/register">Join IEDC</a>}
           </form>
         )}

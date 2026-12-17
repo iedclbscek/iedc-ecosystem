@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, CheckCheck, ChevronLeft, ChevronRight, ClipboardList, Download, FileClock, ListChecks, LockKeyhole, Search, Trash2, UnlockKeyhole } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -7,6 +8,7 @@ import { deleteSecondYearRep, fetchSecondYearRep, fetchSecondYearReps, fetchSeco
 import { RowsSkeleton, TableSkeleton } from '../components/InlineSkeleton';
 import PortalDialog from '../components/PortalDialog';
 import FormAlert from '../components/FormAlert';
+import './forms/forms.css';
 
 const statusColors = {
   Applied: 'bg-slate-100 text-slate-700',
@@ -218,7 +220,11 @@ export default function SecondYearReps() {
   return (
     <div className="op-page">
       <header className="op-header">
-        <div><h1>Second-year representatives</h1><p>{settingsUnavailable ? 'Application settings unavailable.' : typeof open === 'boolean' ? 'Applications are ' + (open ? 'open' : 'closed') + '.' : 'Loading application settings…'}</p></div>
+        <div>
+          <Link className="forms-text-link inline-flex items-center gap-1 mb-2" to="/forms"><ArrowLeft size={15} /> Back to Forms</Link>
+          <div className="flex flex-wrap items-center gap-2"><h1>Second-year representatives</h1><span className="op-count">2026</span></div>
+          <p>{settingsUnavailable ? 'Application settings unavailable.' : typeof open === 'boolean' ? 'Applications are ' + (open ? 'open' : 'closed') + '.' : 'Loading application settings…'}</p>
+        </div>
         <div className="op-actions">
           <button className="op-secondary" onClick={() => exportCsv.mutate()} disabled={exportCsv.isPending || list.isFetching || list.isError || search.trim() !== debounced || !data}>
             <Download size={15} />{exportCsv.isPending ? 'Exporting…' : 'Export CSV'}

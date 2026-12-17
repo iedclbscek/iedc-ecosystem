@@ -157,12 +157,27 @@ export async function listForms(req, res) {
 }
 
 export async function createForm(req, res) {
-  const clubId = req.body?.clubId ?? null;
+  const { clubId = null, templateId = null } = req.body ?? {};
   if (clubId !== null) {
     if (!validId(clubId)) throw httpError(400, "Invalid club ID.");
     if (!await Club.exists({ _id: clubId })) throw httpError(404, "Club not found.");
   }
-  const form = await Form.create({ clubId, slug: `form-${randomBytes(12).toString("hex")}` });
+
+  let draft;
+  if (templateId !== null) {
+    if (!validId(templateId)) throw httpError(400, "Invalid template ID.");
+    const template = await Form.findById(templateId).select("draft").lean();
+    if (!template) throw httpError(404, "Template form not found.");
+    const sourceTitle = template.draft?.title?.trim() || "untitled form";
+    const title = `Copy of ${sourceTitle}`.slice(0, 160).replace(/[\uD800-\uDBFF]$/, "");
+    draft = validateDefinition({ ...template.draft, title });
+  }
+
+  const form = await Form.create({
+    clubId,
+    slug: `form-${randomBytes(12).toString("hex")}`,
+    ...(draft ? { draft } : {}),
+  });
   return res.status(201).json({ form: adminView(form) });
 }
 

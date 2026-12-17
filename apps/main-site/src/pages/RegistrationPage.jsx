@@ -199,11 +199,9 @@ const RegistrationPage = () => {
     setIsSubmitting(true);
     try {
       const res = await submitRegistration({ ...formData, otpToken });
-      toast.success(
-        res?.membershipId
-          ? `Submitted! Membership ID: ${res.membershipId}`
-          : "Application Protocol Initialized!"
-      );
+      const confirmation = res?.status === 'active' ? 'Your membership is active.' : 'Registration submitted.';
+      const membershipId = res?.membershipId ? ` Membership ID ${res.membershipId}` : '';
+      toast.success(confirmation + membershipId);
 
       // Reset the form for a fresh submission.
       setFormData({ ...INITIAL_FORM_DATA });

@@ -195,7 +195,7 @@ export const createStudentRegistration = async (req, res) => {
       profilePhoto: req.body?.profilePhoto ?? null,
       idPhoto: req.body?.idPhoto ?? null,
       userType: "student",
-      status: "pending",
+      status: "active",
       submittedAt: new Date(),
     });
 
@@ -209,7 +209,7 @@ export const createStudentRegistration = async (req, res) => {
         <div style="font-family:Arial,Helvetica,sans-serif;line-height:1.6">
           <h2 style="margin:0 0 10px 0;">Registration successful</h2>
           <p style="margin:0 0 12px 0;">Hi ${memberName || "there"},</p>
-          <p style="margin:0 0 16px 0;">Your IEDC membership registration has been submitted successfully.</p>
+          <p style="margin:0 0 16px 0;">Your IEDC membership is now active.</p>
           <div style="margin:14px 0 18px 0;padding:14px 12px;border:1px solid #e7e9f2;border-radius:12px;background:#f6f8ff;">
             <div style="font-size:12px;color:#667;letter-spacing:.02em;text-transform:uppercase;">Membership ID</div>
             <div style="font-size:22px;font-weight:800;letter-spacing:.08em;color:#111;">${membershipId || ""}</div>
@@ -242,7 +242,7 @@ export const createStudentRegistration = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: "Registration submitted",
+      message: "Registration successful. Your membership is active.",
       registrationId: doc._id,
       membershipId: doc.membershipId,
       accessCode: doc.accessCode,

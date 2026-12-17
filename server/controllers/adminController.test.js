@@ -14,13 +14,13 @@ function response() {
   };
 }
 
-test("member edits persist contacts, clear sparse IDs and respect staff/guest scope", { skip: !uri }, async () => {
+test("member edits persist contacts, validate statuses and respect staff/guest scope", { skip: !uri }, async () => {
   await mongoose.connect(uri);
   const student = new mongoose.Types.ObjectId();
   const guest = new mongoose.Types.ObjectId();
   try {
-    await Registration.collection.insertOne({ _id: student, email: student + "@example.invalid", admissionNo: String(student) });
-    await StaffGuestRegistration.collection.insertOne({ _id: guest, userType: "guest", email: guest + "@example.invalid", membershipId: String(guest) });
+    await Registration.collection.insertOne({ _id: student, email: student + "@example.invalid", admissionNo: String(student), status: "active" });
+    await StaffGuestRegistration.collection.insertOne({ _id: guest, userType: "guest", email: guest + "@example.invalid", membershipId: String(guest), status: "active" });
     const request = { params: { id: student }, query: { memberType: "student" }, body: { phoneNumber: "1000000001", whatsappNumber: "1000000002", admissionNo: "" } };
     let res = response();
     await updateRegistration(request, res);
@@ -29,9 +29,26 @@ test("member edits persist contacts, clear sparse IDs and respect staff/guest sc
     assert.equal(saved.phone, "1000000001");
     assert.equal(saved.whatsappNumber, "1000000002");
     assert.equal(saved.admissionNo, undefined);
+    assert.equal(saved.status, "active");
+
+    for (const status of ["pending", "rejected", "active"]) {
+      request.body = { status };
+      res = response();
+      await updateRegistration(request, res);
+      assert.equal(res.code, 200);
+      assert.equal((await Registration.collection.findOne({ _id: student })).status, status);
+    }
+    request.body = { status: "inactive", phone: "2000000000" };
+    res = response();
+    await updateRegistration(request, res);
+    assert.equal(res.code, 400);
+    const studentAfterInvalidUpdate = await Registration.collection.findOne({ _id: student });
+    assert.equal(studentAfterInvalidUpdate.status, "active");
+    assert.equal(studentAfterInvalidUpdate.phone, saved.phone);
 
     request.params.id = guest;
     request.query.memberType = "staff";
+    request.body = { status: "inactive" };
     for (const action of [updateRegistration, deleteRegistration]) {
       res = response();
       await action(request, res);
@@ -39,11 +56,25 @@ test("member edits persist contacts, clear sparse IDs and respect staff/guest sc
     }
     assert.equal((await StaffGuestRegistration.collection.findOne({ _id: guest })).phone, undefined);
     request.query.memberType = "guest";
-    request.body = { phone: "2000000001" };
+    request.body = { phone: "2000000001", status: "inactive" };
     res = response();
     await updateRegistration(request, res);
     assert.equal(res.code, 200);
-    assert.equal((await StaffGuestRegistration.collection.findOne({ _id: guest })).phone, request.body.phone);
+    const updatedGuest = await StaffGuestRegistration.collection.findOne({ _id: guest });
+    assert.equal(updatedGuest.phone, request.body.phone);
+    assert.equal(updatedGuest.status, "inactive");
+
+    request.body = { status: "pending" };
+    res = response();
+    await updateRegistration(request, res);
+    assert.equal(res.code, 400);
+    assert.equal((await StaffGuestRegistration.collection.findOne({ _id: guest })).status, "inactive");
+
+    request.body = { status: "active" };
+    res = response();
+    await updateRegistration(request, res);
+    assert.equal(res.code, 200);
+    assert.equal((await StaffGuestRegistration.collection.findOne({ _id: guest })).status, "active");
   } finally {
     await Promise.all([Registration.collection.deleteOne({ _id: student }), StaffGuestRegistration.collection.deleteOne({ _id: guest })]);
     await mongoose.disconnect();

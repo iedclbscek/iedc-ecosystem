@@ -179,6 +179,43 @@
   cursor: default;
 }
 
+.makerspace-button.makerspace-action-button {
+  display: grid;
+  place-items: center;
+  transition: background-color 140ms var(--access-ease), transform 120ms var(--access-ease);
+}
+
+.makerspace-action-button[aria-busy="true"] {
+  background: #245877;
+  cursor: progress;
+}
+
+.makerspace-button-face {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.makerspace-button-face[aria-hidden="true"] {
+  visibility: hidden;
+}
+
+.makerspace-button-face > svg,
+.makerspace-spinner {
+  flex: 0 0 auto;
+}
+
+.makerspace-spinner {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgb(255 255 255 / 35%);
+  border-inline-end-color: currentColor;
+  border-radius: 50%;
+}
+
 .makerspace-button.makerspace-secondary {
   color: var(--access-primary);
   background: var(--access-raised);
@@ -248,10 +285,34 @@
   background: #e8f4ed;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .makerspace-action-button:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .makerspace-action-button[aria-busy="true"] .makerspace-spinner {
+    animation: makerspace-spin 700ms linear infinite;
+  }
+
+  .makerspace-complete-icon svg {
+    animation: makerspace-check-in 240ms var(--access-ease) both;
+  }
+}
+
+@keyframes makerspace-spin {
+  to { transform: rotate(1turn); }
+}
+
+@keyframes makerspace-check-in {
+  from { opacity: 0; transform: scale(0.65); }
+  to { opacity: 1; transform: scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .makerspace-roles::before,
   .makerspace-roles button,
-  .makerspace-button {
+  .makerspace-button,
+  .makerspace-button.makerspace-action-button {
     transition: none;
   }
 }

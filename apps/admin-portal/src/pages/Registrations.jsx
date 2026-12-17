@@ -8,6 +8,7 @@ import PortalDialog from '../components/PortalDialog';
 import FormAlert from '../components/FormAlert';
 
 const categories = { student: 'Students', staff: 'Staff', guest: 'Guests' };
+const statusLabels = { active: 'Active', pending: 'Pending', rejected: 'Rejected', inactive: 'Inactive' };
 const fieldLabels = {
   firstName: 'First name', lastName: 'Last name', email: 'Email', department: 'Department',
   semester: 'Semester', admissionNo: 'Admission number', membershipId: 'Membership ID',
@@ -22,6 +23,8 @@ function MemberDialog({ member, memberType, action, onClose }) {
     ...(memberType === 'student' ? ['admissionNo', 'semester'] : ['membershipId']),
     ...(memberType === 'guest' ? ['organization'] : []), 'phone', 'whatsappNumber'];
   const original = field => String((field === 'phone' ? member.phone ?? member.phoneNumber : member[field]) ?? '');
+  const statusOptions = memberType === 'student' ? ['active', 'pending', 'rejected'] : ['active', 'inactive'];
+  const currentStatus = original('status');
   const mutation = useMutation({
     mutationFn: editing ? updateMember : deleteMember,
     onSuccess: () => {
@@ -54,6 +57,12 @@ function MemberDialog({ member, memberType, action, onClose }) {
             <input name={field} type={field === 'email' ? 'email' : ['phone', 'whatsappNumber'].includes(field) ? 'tel' : 'text'}
               defaultValue={original(field)} required={['firstName', 'lastName', 'email', 'membershipId'].includes(field)} />
           </label>)}
+          <label className="op-field">Status
+            <select name="status" defaultValue={currentStatus}>
+              {!statusOptions.includes(currentStatus) && <option value={currentStatus} disabled>{currentStatus || 'Unknown'}</option>}
+              {statusOptions.map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
+            </select>
+          </label>
         </div> : <p className="p-5 text-sm [overflow-wrap:anywhere]">Permanently delete the registration for <strong>{member.firstName} {member.lastName}</strong>?</p>}
         {mutation.isError && <FormAlert className="mx-5 mb-4">{mutation.error.response?.data?.message || 'Could not save this change. Check your connection and try again.'}</FormAlert>}
         <footer className="op-dialog-foot">

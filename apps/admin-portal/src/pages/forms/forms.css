@@ -1,5 +1,15 @@
 .forms-search { width: 100%; }
 .forms-search .op-field { flex: 1 1 180px; max-width: 320px; }
+.forms-create-body { display: grid; gap: 10px; padding: 16px 20px; }
+.forms-create-body h3 { font-size: 15px; font-weight: 650; }
+.forms-create-body .forms-search .op-field { max-width: none; }
+.forms-create-body .forms-footer { padding-inline: 0; }
+.forms-template-options { display: grid; min-width: 0; margin: 0 0 10px; padding: 0; gap: 6px; border: 0; }
+.forms-template-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--op-line); border-radius: 8px; cursor: pointer; }
+.forms-template-option:has(input:checked) { border-color: var(--op-blue); }
+.forms-template-option:has(input:disabled) { cursor: default; }
+.forms-template-option input { width: 16px; height: 16px; accent-color: var(--op-blue); }
+.forms-template-detail { display: grid; font-size: 13px; overflow-wrap: anywhere; }
 .forms-text-link { color: #2549c7; font-weight: 600; }
 .forms-text-link:hover { text-decoration: underline; }
 .forms-breadcrumb { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 13px; }

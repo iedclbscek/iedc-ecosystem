@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, LogIn, LogOut } from 'lucide-react';
 import { getMakerspaceVisitorStatus, recordMakerspaceVisitorVisit } from '../services/makerspaceService';
+import MakerspaceActionButton from './MakerspaceActionButton';
 
 const tokenKey = 'iedc.makerspace.visitor';
 const storageMessage = 'Allow browser storage to check in and check out on this device. Ask the Makerspace team if you need help.';
@@ -202,10 +203,10 @@ export default function VisitorVisit({ visitorType, busy, setBusy }) {
       </>}
       {notice && <p className="makerspace-notice" role="alert">{notice}</p>}
       {status ? (
-        <button className="makerspace-button" type="submit" disabled={busy || checking || cooldown > 0}>
-          {isIn ? (busy ? 'Checking out…' : 'Check out') : (busy ? 'Checking in…' : 'Check in')}
-          <Icon size={19} aria-hidden="true" />
-        </button>
+        <MakerspaceActionButton busy={busy} disabled={checking || cooldown > 0}
+          pendingLabel={isIn ? 'Checking out…' : 'Checking in…'} icon={Icon} type="submit">
+          {isIn ? 'Check out' : 'Check in'}
+        </MakerspaceActionButton>
       ) : notice ? (
         <button className="makerspace-button" type="button" disabled={checking || cooldown > 0} onClick={() => refreshStatus.current?.()}>
           Check status again

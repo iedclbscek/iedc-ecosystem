@@ -1,4 +1,4 @@
-import { createBrowserRouter, createRoutesFromElements, RouterProvider, Outlet, Route, Navigate } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, RouterProvider, Outlet, Route, Navigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
 import PageSkeleton from './components/PageSkeleton';
 import RouteError from './components/RouteError';
@@ -8,12 +8,13 @@ import RequireAuth from './components/RequireAuth';
 import RequirePermission from './components/RequirePermission';
 import { ViewModeProvider } from './context/ViewModeProvider';
 import FormsAccess from './pages/forms/FormsAccess';
+import { representativeArchives } from './pages/forms/representativeArchives';
 
 // Import Pages
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Registrations = lazy(() => import('./pages/Registrations'));
 const Events = lazy(() => import('./pages/Events'));
-const FormsList = lazy(() => import('./pages/forms/FormsList'));
+const FormsHome = lazy(() => import('./pages/forms/FormsHome'));
 const FormsEditor = lazy(() => import('./pages/forms/FormsEditor'));
 const FormsResponses = lazy(() => import('./pages/forms/FormsResponses'));
 const ClubNexusEditor = lazy(() => import('./pages/ClubNexusEditor'));
@@ -27,6 +28,11 @@ const Makerspace = lazy(() => import('./pages/Makerspace'));
 const TeamEntryUpdate = lazy(() => import('./pages/TeamEntryUpdate'));
 const FirstYearReps = lazy(() => import('./pages/FirstYearReps'));
 const SecondYearReps = lazy(() => import('./pages/SecondYearReps'));
+
+function RepresentativeArchiveRedirect({ archive }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: archive.path, search, hash }} replace />;
+}
 
 const router = createBrowserRouter(createRoutesFromElements(
   <Route errorElement={<RouteError />} element={<ViewModeProvider><Toaster position="top-right" reverseOrder={false} /><Suspense fallback={<PageSkeleton />}><Outlet /></Suspense></ViewModeProvider>}>
@@ -72,10 +78,18 @@ const router = createBrowserRouter(createRoutesFromElements(
               </RequirePermission>
             }
           />
-          <Route path="forms" element={<FormsAccess />}>
-            <Route index element={<FormsList />} />
-            <Route path=":formId" element={<FormsEditor />} />
-            <Route path=":formId/responses" element={<FormsResponses />} />
+          <Route path="forms">
+            <Route index element={<FormsHome />} />
+            <Route path="representatives/first-year-2026" element={
+              <RequirePermission permission="firstYearReps"><FirstYearReps /></RequirePermission>
+            } />
+            <Route path="representatives/second-year-2026" element={
+              <RequirePermission permission="secondYearReps"><SecondYearReps /></RequirePermission>
+            } />
+            <Route element={<FormsAccess />}>
+              <Route path=":formId" element={<FormsEditor />} />
+              <Route path=":formId/responses" element={<FormsResponses />} />
+            </Route>
           </Route>
           <Route
             path="users"
@@ -112,22 +126,9 @@ const router = createBrowserRouter(createRoutesFromElements(
             }
           />
 
-          <Route
-            path="first-year-reps"
-            element={
-              <RequirePermission permission="firstYearReps">
-                <FirstYearReps />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="second-year-reps"
-            element={
-              <RequirePermission permission="secondYearReps">
-                <SecondYearReps />
-              </RequirePermission>
-            }
-          />
+          {representativeArchives.map((archive) => (
+            <Route key={archive.permission} path={archive.legacyPath} element={<RepresentativeArchiveRedirect archive={archive} />} />
+          ))}
         </Route>
 
         {/* 404 Catch-all */}

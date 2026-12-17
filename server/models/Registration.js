@@ -63,7 +63,7 @@ const registrationSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      default: "pending",
+      default: "active",
       enum: ["pending", "active", "rejected"],
       index: true,
     },

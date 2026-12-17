@@ -5,6 +5,7 @@ import test from "node:test";
 import express from "express";
 import mongoose from "mongoose";
 import nodemailer from "nodemailer";
+import Club from "../models/Club.js";
 import Event from "../models/Event.js";
 import Form from "../models/Form.js";
 import FormSubmission from "../models/FormSubmission.js";
@@ -64,6 +65,77 @@ test("Forms approvals and capacity against real MongoDB", { skip: !mongoUri }, a
   });
   const receipt = (form, token) => request(`${publicPath(form)}/receipts/${token}`);
   const review = (form, response, status) => request(`${adminPath(form)}/responses/${response.id}`, "PATCH", { status });
+
+  await t.test("a form template creates an independent unpublished draft in the requested workspace", async () => {
+    const blank = await request("/admin", "POST", {});
+    assert.equal(blank.status, 201);
+    assert.equal(blank.body.form.draft.title, "Untitled form");
+    assert.deepEqual(blank.body.form.draft.fields, []);
+    assert.equal((await request("/admin", "POST", { templateId: "invalid" })).status, 400);
+    const missingId = String(new mongoose.Types.ObjectId());
+    assert.equal((await request("/admin", "POST", { templateId: missingId })).status, 404);
+
+    const source = await makeForm();
+    const sourceId = String(source._id);
+    const club = await Club.create({ name: "Template destination workspace" });
+    const draft = {
+      ...definition,
+      title: "Latest workshop draft",
+      description: "## Updated questions",
+      requireApproval: true,
+      capacity: 4,
+      fields: [
+        { ...definition.fields[0], label: "Full name" },
+        { id: "email", type: "email", label: "Email", helpText: "Your college email", required: true, options: [] },
+      ],
+      emailNotifications: {
+        enabled: true, fieldId: "email",
+        requested: { subject: "Request received", body: "Your request is pending." },
+        going: { subject: "Approved", body: "Your seat is confirmed." },
+        rejected: { subject: "Declined", body: "We could not offer a seat." },
+      },
+    };
+    const saved = await request(adminPath(source), "PATCH", { revision: source.revision, definition: draft });
+    assert.equal(saved.status, 200);
+    const eventId = new mongoose.Types.ObjectId();
+    await Form.updateOne({ _id: source._id }, { $set: { eventId, eventRegistration: true, intakeSequence: 1 } });
+    await FormSubmission.create({ formId: source._id, version: 1, definition, answers: { name: "Historical applicant" } });
+    const original = await Form.findById(sourceId).lean();
+    assert.equal(original.publishedDefinition.title, definition.title);
+
+    const unauthenticated = await fetch(origin + "/admin", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: sourceId }),
+    });
+    assert.equal(unauthenticated.status, 401);
+    await unauthenticated.text();
+
+    const created = await request("/admin", "POST", { clubId: String(club._id), templateId: sourceId });
+    assert.equal(created.status, 201);
+    const copy = created.body.form;
+    assert.notEqual(copy.id, sourceId);
+    assert.notEqual(copy.slug, source.slug);
+    assert.equal(copy.clubId, String(club._id));
+    assert.equal(copy.eventId, null);
+    assert.equal(copy.status, "draft");
+    assert.equal(copy.revision, 1);
+    assert.equal(copy.publishedVersion, null);
+    assert.equal(copy.responseCount, 0);
+    assert.deepEqual(copy.draft, { ...saved.body.form.draft, title: `Copy of ${draft.title}` });
+    const storedCopy = await Form.findById(copy.id).lean();
+    assert.equal(storedCopy.eventRegistration, false);
+    assert.equal(storedCopy.publishedDefinition, null);
+    assert.equal(storedCopy.intakeSequence, 0);
+    assert.equal(await FormSubmission.countDocuments({ formId: copy.id }), 0);
+    assert.equal((await request(publicPath(copy))).status, 404);
+
+    const edited = await request(adminPath(storedCopy), "PATCH", {
+      revision: copy.revision, definition: { ...copy.draft, title: "Next workshop" },
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.form.draft.title, "Next workshop");
+    assert.deepEqual(await Form.findById(sourceId).lean(), original);
+    assert.equal(await FormSubmission.countDocuments({ formId: sourceId }), 1);
+  });
 
   await t.test("compact admin form views preserve filters and historical response fields", async () => {
     const draft = { ...definition, title: "Compact view workshop" };

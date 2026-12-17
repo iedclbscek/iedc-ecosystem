@@ -7,8 +7,9 @@ export async function fetchForms(params, signal) {
   return (await api.get(base, { params, signal })).data;
 }
 
-export async function createForm(clubId) {
-  return (await api.post(base, clubId ? { clubId } : {})).data.form;
+export async function createForm(clubId, templateId) {
+  const body = { ...(clubId && { clubId }), ...(templateId && { templateId }) };
+  return (await api.post(base, body)).data.form;
 }
 
 export async function fetchForm(id, signal) {

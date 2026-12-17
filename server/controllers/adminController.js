@@ -89,6 +89,7 @@ export const updateRegistration = async (req, res) => {
     const input = req.body || {};
     const allowedFields = [
       "firstName", "lastName", "email", "department", "phone", "whatsappNumber",
+      "status",
       ...(memberType === "student" ? ["admissionNo", "semester"] : ["membershipId"]),
       ...(memberType === "guest" ? ["organization"] : []),
     ];
@@ -100,6 +101,10 @@ export const updateRegistration = async (req, res) => {
         return res.status(400).json({ message: `${field} must be text` });
       }
       fields[field] = value.trim();
+    }
+    const statuses = memberType === "student" ? ["active", "pending", "rejected"] : ["active", "inactive"];
+    if (fields.status !== undefined && !statuses.includes(fields.status)) {
+      return res.status(400).json({ message: `Status must be one of ${statuses.join(", ")}.` });
     }
     if (fields.email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) {
       return res.status(400).json({ message: "Enter a valid email address." });

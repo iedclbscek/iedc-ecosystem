@@ -46,8 +46,9 @@ function stubMail(t) {
   return messages;
 }
 
-test("student registration issues a private OTP and persists a verified application", async (t) => {
+test("student registration issues a private OTP and activates a verified membership", async (t) => {
   process.env.OTP_TOKEN_SECRET = secret;
+  assert.equal(new Registration().status, "active");
   const messages = stubMail(t);
   let savedStudent;
   t.mock.method(Registration, "findOne", () => queryResult(savedStudent));
@@ -93,13 +94,14 @@ test("student registration issues a private OTP and persists a verified applicat
   assert.equal(wrongEmail.statusCode, 400);
   assert.equal(savedStudent, undefined);
 
-  const created = await run(createStudentRegistration, { body: form });
+  const created = await run(createStudentRegistration, { body: { ...form, status: "rejected" } });
   assert.equal(created.statusCode, 201);
   assert.equal(created.body.membershipId, "IEDC25CS001");
+  assert.equal(created.body.status, "active");
   assert.equal(savedStudent.firstName, "Test");
   assert.equal(savedStudent.department, "Computer Science and Engineering");
   assert.deepEqual(savedStudent.interests, ["Robotics"]);
-  assert.equal(savedStudent.status, "pending");
+  assert.equal(savedStudent.status, "active");
   assert.equal(savedStudent.userType, "student");
   assert.match(messages[1].html, /IEDC25CS001/);
 

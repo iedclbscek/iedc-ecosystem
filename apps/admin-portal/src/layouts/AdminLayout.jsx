@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ListChecks, LogOut, Menu, X, Search, PanelsTopLeft } from 'lucide-react';
 import { workspacePages } from '../utils/workspacePages';
+import { representativeArchives } from '../pages/forms/representativeArchives';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { logout, me } from '../api/authService';
@@ -11,7 +12,8 @@ import { hasWorkspacePermission, normalizePortalRole } from '../utils/authorizat
 import './AdminShell.css';
 
 const links = [
-  ...workspacePages.map(({ id, label, path, Icon }) => [path, id === 'dashboard' ? 'Overview' : label, id, Icon]),
+  ...workspacePages.filter(({ id }) => !representativeArchives.some(({ permission }) => id === permission))
+    .map(({ id, label, path, Icon }) => [path, id === 'dashboard' ? 'Overview' : label, id, Icon]),
   ['/forms', 'Forms', 'forms', ListChecks],
 ];
 
@@ -46,10 +48,11 @@ export default function AdminLayout() {
   }, onError: () => toast.error('Could not sign out. Please try again.') });
 
   const visible = useMemo(() => links.filter(([, , permission]) => {
-    if (permission === 'forms') return normalizePortalRole(user?.role) === 'super_admin';
+    if (permission === 'forms') return normalizePortalRole(user?.role) === 'super_admin'
+      || (mode !== 'club' && canUseIedc && representativeArchives.some((archive) => hasWorkspacePermission(user, archive.permission)));
     if (active) return ['dashboard', 'events'].includes(permission) || (permission === 'users' && active.access?.managePermissions);
     return canUseIedc && hasWorkspacePermission(user, permission);
-  }), [active, canUseIedc, user]);
+  }), [active, canUseIedc, mode, user]);
   const searchResults = pageSearch.trim() ? visible.filter(([, title]) => title.toLowerCase().includes(pageSearch.trim().toLowerCase())) : visible;
 
   useEffect(() => {
