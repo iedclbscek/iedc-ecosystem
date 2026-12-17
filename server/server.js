@@ -20,7 +20,7 @@ import adminRoutes from "./routes/adminRoutes.js";
 import publicRoutes from "./routes/publicRoutes.js";
 import usersPublicRoutes from "./routes/usersPublicRoutes.js";
 import registrationRoutes from "./routes/registrationRoutes.js";
-import checkinRoutes from "./routes/checkinRoutes.js";
+import checkinRoutes, { publicScanRoutes } from "./routes/checkinRoutes.js";
 import eventsPublicRoutes from "./routes/eventsPublicRoutes.js";
 import firstYearRepRoutes from "./routes/firstYearRepRoutes.js";
 import secondYearRepRoutes from "./routes/secondYearRepRoutes.js";
@@ -62,7 +62,6 @@ app.use("/api/admin/forms", (req, res, next) => {
   next();
 }, formJson, formJsonError);
 app.use("/api/public/forms", publicFormHeaders, formJson, formJsonError);
-app.use(express.json({ limit: "50mb" }));
 app.use(cookieParser());
 app.disable("x-powered-by");
 app.use((req, res, next) => {
@@ -75,6 +74,10 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// Public Makerspace scans apply their own small-body parser after rate limiting.
+app.use("/api", publicScanRoutes);
+app.use(express.json({ limit: "50mb" }));
 
 // Swagger (OpenAPI)
 let openApiSpec;

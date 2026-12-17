@@ -1,0 +1,10 @@
+@layer base;
+@import "tailwindcss/preflight.css" layer(base);
+
+@layer base {
+  body {
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}

@@ -8,22 +8,34 @@ import {
   requirePermission,
 } from "../middleware/requireAuth.js";
 
+import { setPublicNoStore } from "../utils/httpCache.js";
+import {
+  isMakerspaceBanned,
+  isVisitorMembershipId,
+  issueVisitConfirmation,
+  matchesVisitConfirmation,
+  memberInitials,
+  nextVisitAction,
+  normalizeMembershipId,
+  readMakerspaceMemberState,
+  readMakerspaceStatus,
+  recordMakerspaceVisit,
+  scanIdentifier,
+  visitRetryAfter,
+  visitorDetails,
+  visitorMembershipId,
+} from "../utils/makerspaceAccess.js";
+import { clientIp, consumeRateLimit } from "../utils/simpleRateLimit.js";
+
 const router = express.Router();
+export const publicScanRoutes = express.Router();
 
-const CHECKIN_COOLDOWN_SECONDS = Number.parseInt(
-  process.env.CHECKIN_COOLDOWN_SECONDS ?? "3",
-  10,
-);
+const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
 
-const CHECKIN_COOLDOWN_MS =
-  Number.isFinite(CHECKIN_COOLDOWN_SECONDS) && CHECKIN_COOLDOWN_SECONDS > 0
-    ? CHECKIN_COOLDOWN_SECONDS * 1000
-    : 0;
-
-const normalizeMembershipId = (value) =>
-  String(value ?? "")
-    .trim()
-    .toLowerCase();
+const preventAttendanceCaching = (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+};
 
 const parsePositiveInt = (value, fallback) => {
   const n = Number.parseInt(String(value ?? ""), 10);
@@ -38,6 +50,255 @@ const parsePositiveInt = (value, fallback) => {
  *     description: Check-in system endpoints (IN/OUT, live status, history)
  */
 
+const rejectScan = (res, status, code, message) =>
+  res.status(status).json({ code, message });
+
+const notFound = (res) =>
+  rejectScan(res, 404, "MEMBERSHIP_NOT_FOUND", "No active IEDC membership is linked to this ID.");
+
+const banned = (res) =>
+  rejectScan(res, 403, "ACCESS_BLOCKED", "This membership cannot check in. Ask the Makerspace team for help.");
+
+const statusChanged = (res) =>
+  rejectScan(res, 409, "STATUS_CHANGED", "Check-in status changed or this confirmation expired. Look up your ID again.");
+
+const retryScan = (res, retryAfterSeconds, message) => {
+  res.set("Retry-After", String(retryAfterSeconds));
+  return res.status(429).json({ code: "TRY_AGAIN", message, retryAfterSeconds });
+};
+
+const protectScan = (req, res, next) => {
+  setPublicNoStore(res);
+  const limit = consumeRateLimit(`makerspace-scan:${req.route.path}:${clientIp(req)}`, {
+    max: 90,
+    windowMs: 60_000,
+  });
+  if (!limit.ok) {
+    return retryScan(res, Math.ceil(limit.retryAfterMs / 1000), "Too many requests. Try again shortly.");
+  }
+  next();
+};
+
+const parseScanForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 8 });
+const parseScanJson = express.json({ limit: "4kb" });
+const parseScanBody = (req, res, next) => {
+  const parse = req.is("application/x-www-form-urlencoded") ? parseScanForm : parseScanJson;
+  parse(req, res, (error) => {
+    if (!error) return next();
+    if (error.status === 413) {
+      return rejectScan(res, 413, "INVALID_SCAN_BODY", "The visit request is too large.");
+    }
+    if (error.status >= 400 && error.status < 500) {
+      return rejectScan(res, error.status, "INVALID_SCAN_BODY", "The visit request could not be read.");
+    }
+    return next(error);
+  });
+};
+
+/**
+ * @openapi
+ * /api/makerspace/lookup:
+ *   post:
+ *     tags: [Check-In]
+ *     summary: Find an IEDC member and the available visit action
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [identifier]
+ *             properties:
+ *               identifier: { type: string, maxLength: 80 }
+ *         application/x-www-form-urlencoded:
+ *           schema:
+ *             type: object
+ *             required: [identifier]
+ *             properties:
+ *               identifier: { type: string, maxLength: 80 }
+ *     responses:
+ *       200:
+ *         description: Initials, current status, next action, and a short-lived confirmation
+ *       404:
+ *         description: No active linked membership
+ */
+publicScanRoutes.post("/makerspace/lookup", protectScan, parseScanBody, handle(async (req, res) => {
+  const identifier = scanIdentifier(req.body?.identifier);
+  if (!identifier) return rejectScan(res, 400, "INVALID_IDENTIFIER", "Enter an IEDC ID or admission number.");
+
+  const state = await readMakerspaceMemberState(identifier);
+  if (!state) return notFound(res);
+  const { member, status, banned: accessBlocked } = state;
+  const nextAction = nextVisitAction(status);
+  if (nextAction === "IN" && accessBlocked) return banned(res);
+
+  return res.json({
+    displayName: memberInitials(member.name),
+    currentStatus: status?.currentStatus ?? "OUT",
+    nextAction,
+    confirmation: issueVisitConfirmation(member.membershipId, nextAction, status),
+  });
+}));
+
+/**
+ * @openapi
+ * /api/makerspace/visit:
+ *   post:
+ *     tags: [Check-In]
+ *     summary: Confirm the visit action from lookup
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [identifier, action, confirmation]
+ *             properties:
+ *               identifier: { type: string, maxLength: 80 }
+ *               action: { type: string, enum: [IN, OUT] }
+ *               confirmation: { type: string }
+ *         application/x-www-form-urlencoded:
+ *           schema:
+ *             type: object
+ *             required: [identifier, action, confirmation]
+ *             properties:
+ *               identifier: { type: string, maxLength: 80 }
+ *               action: { type: string, enum: [IN, OUT] }
+ *               confirmation: { type: string }
+ *     responses:
+ *       201:
+ *         description: Visit recorded
+ *       409:
+ *         description: Confirmation expired or the visit status changed
+ *       429:
+ *         description: Retry after cooldown or rate limit
+ */
+publicScanRoutes.post("/makerspace/visit", protectScan, parseScanBody, handle(async (req, res) => {
+  const identifier = scanIdentifier(req.body?.identifier);
+  const { action, confirmation } = req.body ?? {};
+  if (!identifier || (action !== "IN" && action !== "OUT") || typeof confirmation !== "string") {
+    return rejectScan(res, 400, "INVALID_VISIT", "Look up your ID and confirm the available action.");
+  }
+
+  const state = await readMakerspaceMemberState(identifier);
+  if (!state) return notFound(res);
+  const { member, status: previous, banned: accessBlocked } = state;
+  const { membershipId } = member;
+  if (action !== nextVisitAction(previous) || !matchesVisitConfirmation(confirmation, membershipId, action, previous)) {
+    return statusChanged(res);
+  }
+  if (action === "IN" && accessBlocked) return banned(res);
+
+  const retryAfterSeconds = await visitRetryAfter(membershipId, previous);
+  if (retryAfterSeconds) return retryScan(res, retryAfterSeconds, "A visit was just recorded. Try again shortly.");
+
+  const visit = await recordMakerspaceVisit(member, action, previous);
+  if (visit.conflict) return statusChanged(res);
+  if (visit.banned) return banned(res);
+  return res.status(201).json({ currentStatus: action, timestamp: visit.timestamp });
+}));
+
+/**
+ * @openapi
+ * /api/makerspace/visitor/status:
+ *   post:
+ *     tags: [Check-In]
+ *     summary: Read Makerspace attendance status for a staff or guest browser token
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [token]
+ *             properties:
+ *               token: { type: string, pattern: '^[a-f0-9]{64}$' }
+ *         application/x-www-form-urlencoded:
+ *           schema:
+ *             type: object
+ *             required: [token]
+ *             properties:
+ *               token: { type: string, pattern: '^[a-f0-9]{64}$' }
+ *     responses:
+ *       200:
+ *         description: Current visit status
+ *       400:
+ *         description: Invalid visitor token
+ */
+publicScanRoutes.post("/makerspace/visitor/status", protectScan, parseScanBody, handle(async (req, res) => {
+  const membershipId = visitorMembershipId(req.body?.token);
+  if (!membershipId) return rejectScan(res, 400, "INVALID_VISITOR_TOKEN", "This visitor session is invalid.");
+  const previous = await readMakerspaceStatus(membershipId);
+  return res.json({ currentStatus: previous?.currentStatus ?? "OUT" });
+}));
+
+/**
+ * @openapi
+ * /api/makerspace/visitor/visit:
+ *   post:
+ *     tags: [Check-In]
+ *     summary: Record a staff or guest visit using a browser token
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [token, action]
+ *             properties:
+ *               token: { type: string, pattern: '^[a-f0-9]{64}$' }
+ *               action: { type: string, enum: [IN, OUT] }
+ *               visitorType: { type: string, enum: [staff, guest], description: Required for IN }
+ *               name: { type: string, maxLength: 100, description: Required for IN }
+ *               organisation: { type: string, maxLength: 120, description: Required for guest check-in }
+ *         application/x-www-form-urlencoded:
+ *           schema:
+ *             type: object
+ *             required: [token, action]
+ *             properties:
+ *               token: { type: string, pattern: '^[a-f0-9]{64}$' }
+ *               action: { type: string, enum: [IN, OUT] }
+ *               visitorType: { type: string, enum: [staff, guest], description: Required for IN }
+ *               name: { type: string, maxLength: 100, description: Required for IN }
+ *               organisation: { type: string, maxLength: 120, description: Required for guest check-in }
+ *     responses:
+ *       201:
+ *         description: Visitor attendance recorded
+ *       400:
+ *         description: Invalid visitor details or token
+ *       409:
+ *         description: The requested action conflicts with the current visit status
+ */
+publicScanRoutes.post("/makerspace/visitor/visit", protectScan, parseScanBody, handle(async (req, res) => {
+  const { token, action } = req.body ?? {};
+  const membershipId = visitorMembershipId(token);
+  if (!membershipId) return rejectScan(res, 400, "INVALID_VISITOR_TOKEN", "This visitor session is invalid.");
+  if (action !== "IN" && action !== "OUT") {
+    return rejectScan(res, 400, "INVALID_VISIT", "Choose Check in or Check out.");
+  }
+
+  const details = action === "IN" ? visitorDetails(req.body) : null;
+  if (action === "IN" && !details) {
+    const message = req.body.visitorType === "guest"
+      ? "Enter your name and organisation."
+      : "Enter your name and choose Staff or Guest.";
+    return rejectScan(res, 400, "INVALID_VISITOR_DETAILS", message);
+  }
+
+  const previous = await readMakerspaceStatus(membershipId);
+  const conflict = () => rejectScan(res, 409, "STATUS_CHANGED", "Your visit status changed. Refresh your visit status and try again.");
+  if (action !== nextVisitAction(previous)) return conflict();
+  if (action === "IN" && await isMakerspaceBanned(membershipId)) return banned(res);
+
+  const retryAfterSeconds = await visitRetryAfter(membershipId, previous);
+  if (retryAfterSeconds) return retryScan(res, retryAfterSeconds, "A visit was just recorded. Try again shortly.");
+
+  const visit = await recordMakerspaceVisit({ membershipId, ...(details ?? { name: previous.userName }) }, action, previous);
+  if (visit.conflict) return conflict();
+  if (visit.banned) return banned(res);
+  return res.status(201).json({ currentStatus: action, timestamp: visit.timestamp });
+}));
+
 /**
  * @openapi
  * /api/makerspace/checkin:
@@ -45,7 +306,9 @@ const parsePositiveInt = (value, fallback) => {
  *     tags:
  *       - Check-In
  *     summary: Check a member IN/OUT
- *     description: Lookup user by membershipId, write history log, and upsert live status.
+ *     description: Record attendance by membership ID with an authorized Makerspace operator session.
+ *     security:
+ *       - cookieAuth: []
  *     requestBody:
  *       required: true
  *       content:
@@ -66,6 +329,10 @@ const parsePositiveInt = (value, fallback) => {
  *         description: Check-in recorded
  *       400:
  *         description: Invalid input
+ *       401:
+ *         description: Sign-in required
+ *       403:
+ *         description: Operator or member access blocked
  *       404:
  *         description: User not found
  *       409:
@@ -73,7 +340,7 @@ const parsePositiveInt = (value, fallback) => {
  *       429:
  *         description: Scan too frequent (cooldown)
  */
-router.post("/makerspace/checkin", async (req, res) => {
+router.post("/makerspace/checkin", preventAttendanceCaching, requireAuth, requirePermission("makerspace"), handle(async (req, res) => {
   const membershipId = normalizeMembershipId(req.body?.membershipId);
   const action = String(req.body?.action ?? "")
     .trim()
@@ -86,6 +353,7 @@ router.post("/makerspace/checkin", async (req, res) => {
   if (action !== "IN" && action !== "OUT") {
     return res.status(400).json({ message: "action must be one of: IN, OUT" });
   }
+  if (isVisitorMembershipId(membershipId)) return res.status(404).json({ message: "User not found" });
 
   // Check if banned
   const isBanned = await BannedMembershipId.findOne({ membershipId }).lean();
@@ -100,84 +368,39 @@ router.post("/makerspace/checkin", async (req, res) => {
     return res.status(404).json({ message: "User not found" });
   }
 
-  const existingStatus = await UserStatus.findOne({
-    membershipId: user.membershipId,
-  })
-    .select("currentStatus")
-    .lean();
-
-  if (action === "IN" && existingStatus?.currentStatus === "IN") {
-    return res.status(409).json({
-      message: "User is already checked in",
-      membershipId: user.membershipId,
-      currentStatus: "IN",
-    });
-  }
-
-  if (action === "OUT" && existingStatus?.currentStatus !== "IN") {
-    return res.status(409).json({
-      message: "User is not currently checked in",
-      membershipId: user.membershipId,
-      currentStatus: existingStatus?.currentStatus ?? "OUT",
-    });
-  }
-
-  if (CHECKIN_COOLDOWN_MS > 0) {
-    const last = await CheckInLog.findOne({ membershipId: user.membershipId })
-      .select("timestamp")
-      .sort({ timestamp: -1 })
-      .lean();
-
-    const lastTs = last?.timestamp ? new Date(last.timestamp).getTime() : null;
-    const nowTs = Date.now();
-
-    if (lastTs && nowTs - lastTs < CHECKIN_COOLDOWN_MS) {
-      const retryAfterMs = CHECKIN_COOLDOWN_MS - (nowTs - lastTs);
-      const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
-      res.set("Retry-After", String(retryAfterSeconds));
-
-      return res.status(429).json({
-        message: "Scan too frequent. Please try again shortly.",
-        membershipId: user.membershipId,
-        retryAfterSeconds,
-      });
-    }
-  }
-
-  const now = new Date();
-
-  const logEntry = await CheckInLog.create({
-    membershipId: user.membershipId,
-    userName: user.name,
-    action,
-    timestamp: now,
+  const previous = await readMakerspaceStatus(membershipId);
+  const invalidTransition = (status) => res.status(409).json({
+    message: status?.currentStatus === "IN" ? "User is already checked in" : "User is not currently checked in",
+    membershipId,
+    currentStatus: status?.currentStatus ?? "OUT",
   });
 
-  const status = await UserStatus.findOneAndUpdate(
-    { membershipId: user.membershipId },
-    {
-      $set: {
-        userName: user.name,
-        currentStatus: action,
-        lastUpdated: now,
-      },
-      $setOnInsert: {
-        membershipId: user.membershipId,
-      },
-    },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
-  ).lean();
+  if (action !== nextVisitAction(previous)) return invalidTransition(previous);
+
+  const retryAfterSeconds = await visitRetryAfter(membershipId);
+  if (retryAfterSeconds) {
+    res.set("Retry-After", String(retryAfterSeconds));
+    return res.status(429).json({
+      message: "Scan too frequent. Please try again shortly.",
+      membershipId,
+      retryAfterSeconds,
+    });
+  }
+
+  const visit = await recordMakerspaceVisit(user, action, previous);
+  if (visit.conflict) return invalidTransition(await readMakerspaceStatus(membershipId));
+  if (visit.banned) return res.status(403).json({ message: "This membership ID is banned from makerspace" });
 
   return res.status(201).json({
     message: "Recorded",
-    membershipId: user.membershipId,
+    membershipId,
     userName: user.name,
     action,
-    timestamp: logEntry.timestamp,
-    currentStatus: status.currentStatus,
-    lastUpdated: status.lastUpdated,
+    timestamp: visit.timestamp,
+    currentStatus: action,
+    lastUpdated: visit.timestamp,
   });
-});
+}));
 
 /**
  * @openapi
@@ -189,19 +412,29 @@ router.post("/makerspace/checkin", async (req, res) => {
  *     security:
  *       - cookieAuth: []
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: view
+ *         description: Use total to return only the number of checked-in attendees.
+ *         schema: { type: string, enum: [total] }
  *     responses:
  *       200:
  *         description: Active users
  *       401:
  *         description: Not authenticated
  */
-router.get("/makerspace/active", requireAuth, requirePermission("makerspace"), async (req, res) => {
-  const active = await UserStatus.find({ currentStatus: "IN" })
+router.get("/makerspace/active", preventAttendanceCaching, requireAuth, requirePermission("makerspace"), handle(async (req, res) => {
+  const filter = { currentStatus: "IN" };
+  if (req.query?.view === "total") {
+    return res.json({ total: await UserStatus.countDocuments(filter) });
+  }
+
+  const active = await UserStatus.find(filter)
     .sort({ userName: 1 })
     .lean();
 
   return res.json({ total: active.length, data: active });
-});
+}));
 
 /**
  * @openapi
@@ -228,13 +461,17 @@ router.get("/makerspace/active", requireAuth, requirePermission("makerspace"), a
  *         schema:
  *           type: string
  *           enum: [IN, OUT]
+ *       - in: query
+ *         name: view
+ *         description: Use total to return only the exact count for the given filters.
+ *         schema: { type: string, enum: [total] }
  *     responses:
  *       200:
  *         description: History page
  *       401:
  *         description: Not authenticated
  */
-router.get("/makerspace/history", requireAuth, requirePermission("makerspace"), async (req, res) => {
+router.get("/makerspace/history", preventAttendanceCaching, requireAuth, requirePermission("makerspace"), handle(async (req, res) => {
   const page = parsePositiveInt(req.query?.page, 1);
   const limit = Math.min(parsePositiveInt(req.query?.limit, 20), 100);
 
@@ -247,10 +484,14 @@ router.get("/makerspace/history", requireAuth, requirePermission("makerspace"), 
   if (membershipId) filter.membershipId = membershipId;
   if (action === "IN" || action === "OUT") filter.action = action;
 
+  const count = CheckInLog.countDocuments(filter);
+  if (!filter.membershipId && !filter.action) count.hint("_id_");
+  if (req.query?.view === "total") return res.json({ total: await count });
+
   const skip = (page - 1) * limit;
 
   const [total, data] = await Promise.all([
-    CheckInLog.countDocuments(filter),
+    count,
     CheckInLog.find(filter)
       .sort({ timestamp: -1, _id: -1 })
       .skip(skip)
@@ -265,7 +506,66 @@ router.get("/makerspace/history", requireAuth, requirePermission("makerspace"), 
     totalPages: Math.max(1, Math.ceil(total / limit)),
     data,
   });
-});
+}));
+
+/**
+ * @openapi
+ * /api/makerspace/desk-checkin:
+ *   post:
+ *     tags: [Check-In]
+ *     summary: Check in an IEDC member by membership ID or admission number
+ *     security:
+ *       - cookieAuth: []
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [identifier]
+ *             properties:
+ *               identifier: { type: string, maxLength: 80 }
+ *     responses:
+ *       201:
+ *         description: Member checked in
+ *       400:
+ *         description: Invalid identifier
+ *       401:
+ *         description: Sign-in required
+ *       403:
+ *         description: Operator or member access blocked
+ *       404:
+ *         description: No active linked membership
+ *       409:
+ *         description: Member already checked in or another visit updated attendance
+ *       429:
+ *         description: Retry after cooldown
+ */
+router.post("/makerspace/desk-checkin", requireAuth, requirePermission("makerspace"), handle(async (req, res) => {
+  const identifier = scanIdentifier(req.body?.identifier);
+  if (!identifier) return rejectScan(res, 400, "INVALID_IDENTIFIER", "Enter an IEDC ID or admission number.");
+
+  const state = await readMakerspaceMemberState(identifier);
+  if (!state) return notFound(res);
+  const { member, status: previous, banned: accessBlocked } = state;
+  const { membershipId } = member;
+  if (accessBlocked) return banned(res);
+
+  if (previous?.currentStatus === "IN") {
+    return rejectScan(res, 409, "ALREADY_CHECKED_IN", "This member is already checked in.");
+  }
+
+  const retryAfterSeconds = await visitRetryAfter(membershipId, previous);
+  if (retryAfterSeconds) return retryScan(res, retryAfterSeconds, "A visit was just recorded. Try again shortly.");
+
+  const visit = await recordMakerspaceVisit(member, "IN", previous);
+  if (visit.conflict) {
+    return rejectScan(res, 409, "STATUS_CHANGED", "Attendance changed while checking in this member. Refresh and try again.");
+  }
+  if (visit.banned) return banned(res);
+  return res.status(201).json({ currentStatus: "IN", timestamp: visit.timestamp, userName: member.name, membershipId });
+}));
 
 /**
  * @openapi
@@ -298,60 +598,36 @@ router.get("/makerspace/history", requireAuth, requirePermission("makerspace"), 
  *       409:
  *         description: User not checked in
  */
-router.post("/makerspace/checkout", requireAuth, requirePermission("makerspace"), async (req, res) => {
+router.post("/makerspace/checkout", requireAuth, requirePermission("makerspace"), handle(async (req, res) => {
   const membershipId = normalizeMembershipId(req.body?.membershipId);
 
   if (!membershipId) {
     return res.status(400).json({ message: "membershipId is required" });
   }
 
-  const user = await User.findOne({ membershipId }).select("name membershipId");
-  if (!user) {
+  const previous = await readMakerspaceStatus(membershipId);
+  if (!previous && !await readMakerspaceMemberState(membershipId)) {
     return res.status(404).json({ message: "User not found" });
   }
 
-  const existingStatus = await UserStatus.findOne({
-    membershipId: user.membershipId,
-  })
-    .select("currentStatus")
-    .lean();
-
-  if (existingStatus?.currentStatus !== "IN") {
-    return res.status(409).json({
-      message: "User is not currently checked in",
-      membershipId: user.membershipId,
-      currentStatus: existingStatus?.currentStatus ?? "OUT",
-    });
-  }
-
-  const now = new Date();
-
-  await CheckInLog.create({
-    membershipId: user.membershipId,
-    userName: user.name,
-    action: "OUT",
-    timestamp: now,
+  const notCheckedIn = () => res.status(409).json({
+    message: "User is not currently checked in",
+    membershipId,
+    currentStatus: "OUT",
   });
+  if (previous?.currentStatus !== "IN") return notCheckedIn();
 
-  const status = await UserStatus.findOneAndUpdate(
-    { membershipId: user.membershipId },
-    {
-      $set: {
-        currentStatus: "OUT",
-        lastUpdated: now,
-      },
-    },
-    { new: true },
-  ).lean();
+  const visit = await recordMakerspaceVisit({ membershipId, name: previous.userName }, "OUT", previous);
+  if (visit.conflict) return notCheckedIn();
 
   return res.json({
     message: "Checked out",
-    membershipId: user.membershipId,
-    userName: user.name,
-    currentStatus: status.currentStatus,
-    lastUpdated: status.lastUpdated,
+    membershipId,
+    userName: previous.userName,
+    currentStatus: "OUT",
+    lastUpdated: visit.timestamp,
   });
-});
+}));
 
 async function banAndCheckOut(fields, session) {
   const [ban] = await BannedMembershipId.create([fields], { session });
@@ -367,6 +643,7 @@ async function banAndCheckOut(fields, session) {
         _id: ban._id,
         membershipId: member.membershipId,
         userName: member.userName,
+        ...(member.visitor ? { visitor: member.visitor } : {}),
         action: "OUT",
         timestamp: ban.bannedAt,
       }], { session });
@@ -420,7 +697,7 @@ async function banAndCheckOut(fields, session) {
  *       409:
  *         description: Already banned
  */
-router.post("/makerspace/ban", requireAuth, requirePermission("makerspace"), async (req, res) => {
+router.post("/makerspace/ban", requireAuth, requirePermission("makerspace"), handle(async (req, res) => {
   const membershipId = normalizeMembershipId(req.body?.membershipId);
   const reason = String(req.body?.reason ?? "").trim();
 
@@ -449,7 +726,7 @@ router.post("/makerspace/ban", requireAuth, requirePermission("makerspace"), asy
     message: "Banned",
     membershipId,
   });
-});
+}));
 
 /**
  * @openapi
@@ -480,7 +757,7 @@ router.post("/makerspace/ban", requireAuth, requirePermission("makerspace"), asy
  *       404:
  *         description: Not banned
  */
-router.post("/makerspace/unban", requireAuth, requirePermission("makerspace"), async (req, res) => {
+router.post("/makerspace/unban", requireAuth, requirePermission("makerspace"), handle(async (req, res) => {
   const membershipId = normalizeMembershipId(req.body?.membershipId);
 
   if (!membershipId) {
@@ -497,6 +774,6 @@ router.post("/makerspace/unban", requireAuth, requirePermission("makerspace"), a
     message: "Unbanned",
     membershipId,
   });
-});
+}));
 
 export default router;

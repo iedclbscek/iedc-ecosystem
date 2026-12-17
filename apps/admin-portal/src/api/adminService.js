@@ -676,8 +676,18 @@ export const checkInMember = async ({ membershipId, action }) => {
   return data;
 };
 
+export const deskCheckIn = async (identifier) => {
+  const { data } = await api.post("/makerspace/desk-checkin", { identifier });
+  return data;
+};
+
 export const getActiveMembers = async () => {
   const { data } = await api.get("/makerspace/active");
+  return data;
+};
+
+export const getActiveMembersTotal = async () => {
+  const { data } = await api.get("/makerspace/active", { params: { view: "total" } });
   return data;
 };
 
@@ -689,6 +699,11 @@ export const getCheckInHistory = async (page = 1, limit = 20, filters = {}) => {
       ...filters,
     },
   });
+  return data;
+};
+
+export const getCheckInHistoryTotal = async () => {
+  const { data } = await api.get("/makerspace/history", { params: { view: "total" } });
   return data;
 };
 

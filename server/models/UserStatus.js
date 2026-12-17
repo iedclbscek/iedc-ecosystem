@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { makerspaceVisitorSchema } from "./CheckInLog.js";
 
 const userStatusSchema = new mongoose.Schema(
   {
@@ -11,6 +12,7 @@ const userStatusSchema = new mongoose.Schema(
       index: true,
     },
     userName: { type: String, required: true, trim: true },
+    visitor: makerspaceVisitorSchema,
     currentStatus: {
       type: String,
       enum: ["IN", "OUT"],

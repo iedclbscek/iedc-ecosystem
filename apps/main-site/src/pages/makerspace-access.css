@@ -1,0 +1,257 @@
+.makerspace-access {
+  --access-ink: #18232d;
+  --access-muted: #52616e;
+  --access-primary: #174e75;
+  --access-border: #d0d8de;
+  --access-raised: #f0f3f5;
+  --access-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  min-height: 100svh;
+  padding: clamp(1rem, 8svh, 5rem) clamp(0.75rem, 4vw, 2rem) 2rem;
+  color: var(--access-ink);
+  background: #e9edf0;
+  font-family: system-ui, sans-serif;
+}
+
+.makerspace-card {
+  width: min(100%, 30rem);
+  min-width: 0;
+  padding: clamp(1rem, 4.5vw, 2rem);
+  background: #fff;
+  border: 1px solid var(--access-border);
+  border-radius: 1rem;
+  box-shadow: 0 2px 4px rgb(24 35 45 / 6%);
+}
+
+.makerspace-header {
+  display: flex;
+  align-items: center;
+  min-height: 3.5rem;
+  margin-block-end: 1rem;
+}
+
+.makerspace-logo {
+  display: block;
+  inline-size: min(100%, 13rem);
+  block-size: auto;
+}
+
+.makerspace-roles {
+  --role-index: 0;
+  --role-inset: 0.25rem;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: var(--role-inset);
+  margin-block-end: 1.5rem;
+  background: var(--access-raised);
+  border: 1px solid var(--access-border);
+  border-radius: 0.75rem;
+}
+
+.makerspace-roles[data-role="staff"] {
+  --role-index: 1;
+}
+
+.makerspace-roles[data-role="guest"] {
+  --role-index: 2;
+}
+
+.makerspace-roles::before {
+  position: absolute;
+  z-index: -1;
+  inset-block: var(--role-inset);
+  inset-inline-start: var(--role-inset);
+  inline-size: calc((100% - 2 * var(--role-inset)) / 3);
+  border: 1px solid var(--access-border);
+  border-block-end: 2px solid var(--access-primary);
+  border-radius: 0.5rem;
+  background: #fff;
+  content: '';
+  pointer-events: none;
+  transform: translateX(calc(var(--role-index) * 100%));
+  transition: transform 170ms var(--access-ease);
+}
+
+.makerspace-roles button {
+  min-height: 2.75rem;
+  padding: 0.25rem;
+  color: var(--access-muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 140ms var(--access-ease);
+}
+
+.makerspace-roles button:hover:not(:disabled),
+.makerspace-roles button[aria-pressed="true"] {
+  color: var(--access-primary);
+}
+
+.makerspace-roles button:disabled {
+  cursor: default;
+}
+
+.makerspace-flow {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.makerspace-flow h1 {
+  margin: 0;
+  color: var(--access-ink);
+  font-size: clamp(1.5rem, 5vw, 1.875rem);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.makerspace-flow h1:focus {
+  outline: none;
+}
+
+.makerspace-field {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.makerspace-field label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.makerspace-field input {
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  color: var(--access-ink);
+  background: #fbfcfd;
+  border: 1px solid #8292a0;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.makerspace-field input[aria-invalid="true"] {
+  border-color: #aa4c24;
+}
+
+.makerspace-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  color: #fff;
+  background: var(--access-primary);
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 140ms var(--access-ease), background-color 140ms var(--access-ease);
+}
+
+.makerspace-button svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+
+.makerspace-button:hover:not(:disabled) {
+  background: #103c5a;
+}
+
+.makerspace-button:disabled {
+  color: #f4f6f8;
+  background: #526b7c;
+  cursor: default;
+}
+
+.makerspace-button.makerspace-secondary {
+  color: var(--access-primary);
+  background: var(--access-raised);
+  border-color: var(--access-border);
+}
+
+.makerspace-button.makerspace-secondary:hover {
+  background: #e3ebf1;
+}
+
+.makerspace-text-action {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--access-primary);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+
+.makerspace-text-action:disabled {
+  color: var(--access-muted);
+}
+
+.makerspace-card :is(input, button, a):focus-visible {
+  outline: 2px solid #236aa0;
+  outline-offset: 2px;
+}
+
+.makerspace-notice {
+  margin: 0;
+  padding: 0.75rem;
+  color: #7a3418;
+  background: #fff5ec;
+  border: 1px solid #e9baa7;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.makerspace-member {
+  margin: 0;
+  padding: 0.75rem;
+  color: var(--access-muted);
+  background: var(--access-raised);
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.makerspace-member span {
+  color: var(--access-ink);
+  font-weight: 600;
+}
+
+.makerspace-complete-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid #b4d5c5;
+  border-radius: 0.75rem;
+  color: #176345;
+  background: #e8f4ed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .makerspace-roles::before,
+  .makerspace-roles button,
+  .makerspace-button {
+    transition: none;
+  }
+}

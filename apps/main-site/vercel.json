@@ -24,6 +24,14 @@
       "destination": "https://api.iedclbscek.in/api-docs.json"
     },
     {
+      "source": "/makerspace",
+      "destination": "/makerspace.html"
+    },
+    {
+      "source": "/makerspace/",
+      "destination": "/makerspace.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

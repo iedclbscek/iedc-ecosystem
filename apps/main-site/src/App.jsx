@@ -18,6 +18,7 @@ const TeamPage = lazy(() => import('./pages/TeamPage'));
 const CommunitiesPage = lazy(() => import('./pages/CommunitiesPage'));
 const CommunityPage = lazy(() => import('./pages/CommunityPage'));
 const PublicFormPage = lazy(() => import('./pages/PublicFormPage'));
+const MakerspacePage = lazy(() => import('./pages/MakerspacePage'));
 const RegistrationPage = lazy(() => import('./pages/RegistrationPage'));
 const ExecomProfilePage = lazy(() => import('./pages/ExecomProfilePage'));
 const FirstYearRepresentativesPage = lazy(() => import('./pages/FirstYearRepresentativesPage'));
@@ -89,6 +90,7 @@ const PlaceholderPage = ({ title, type = "404" }) => {
 // App router wrapper to access location
 const AppContent = () => {
   const { pathname } = useLocation();
+  const isMakerspace = /^\/makerspace\/?$/i.test(pathname);
 
   useEffect(() => {
     if (!/^\/forms(?:\/|$)/i.test(pathname)) return;
@@ -107,7 +109,7 @@ const AppContent = () => {
 
   return (
     <div className="flex flex-col min-h-screen">
-      <Navbar />
+      {!isMakerspace && <Navbar />}
       <main data-scroll-surface className="flex-grow">
         <RouteErrorBoundary key={pathname}>
           <Suspense fallback={<RouteSkeleton />}>
@@ -122,6 +124,7 @@ const AppContent = () => {
               <Route path="/nexus/:id" element={<CommunityPage />} />
               <Route path="/forms/:slug" element={<PublicFormPage />} />
               <Route path="/forms/:slug/status/:token" element={<PublicFormPage />} />
+              <Route path="/makerspace" element={<MakerspacePage />} />
               <Route path="/register" element={<RegistrationPage />} />
               <Route path="/first-year-representatives" element={<FirstYearRepresentativesPage />} />
               <Route path="/second-year-representatives" element={<SecondYearRepresentativesPage />} />
@@ -130,7 +133,7 @@ const AppContent = () => {
           </Suspense>
         </RouteErrorBoundary>
       </main>
-      <Footer />
+      {!isMakerspace && <Footer />}
     </div>
   );
 };

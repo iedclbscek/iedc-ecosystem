@@ -14,6 +14,12 @@ try{
  let ready=false;for(let i=0;i<160;i++){if(child.exitCode!==null)throw new Error(`Server stopped: ${logs}`);try{const r=await request('/api/ready');if(r.status===200){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,50));}check(ready,'production startup/readiness');
  check((await request('/api/health')).status===200,'health');const docs=await request('/docs');check(docs.status===200&&(await docs.text()).includes('SwaggerUIBundle'),'docs HTML');
  const spec=await (await request('/api-docs.json')).json();check(spec.servers.some(s=>s.url==='https://api.iedclbscek.in'),'production OpenAPI origin');check(Boolean(spec.paths['/api/admin/clubs/{clubId}/page/draft']),'Nexus Swagger routes');
+ for (const route of ['lookup', 'visit', 'visitor/status', 'visitor/visit']) {
+  const requestBody = spec.paths[`/api/makerspace/${route}`]?.post?.requestBody;
+  const json = requestBody?.content?.['application/json']?.schema;
+  const form = requestBody?.content?.['application/x-www-form-urlencoded']?.schema;
+  check(requestBody?.required && json?.type === 'object' && JSON.stringify(form) === JSON.stringify(json), `Makerspace Swagger request formats for ${route}`);
+ }
  check((await request('/api/admin/auth/me')).status===401,'anonymous admin denied');
  const login=await request('/api/admin/auth/login',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://admin.iedclbscek.in'},body:JSON.stringify({membershipId:'release-admin',password})});check(login.status===200,'production login');const cookie=login.headers.get('set-cookie');check(cookie?.includes('HttpOnly')&&cookie.includes('Secure')&&cookie.includes('SameSite=Lax'),'production secure session cookie');check(login.headers.get('access-control-allow-origin')==='https://admin.iedclbscek.in','trusted admin CORS');
  const sessionCookie=cookie.split(';')[0];const me=await request('/api/admin/auth/me',{headers:{Cookie:sessionCookie}});check(me.status===200&&(await me.json()).canUseIedc,'session works');check(me.headers.get('cache-control')?.includes('no-store'),'private session cache');
